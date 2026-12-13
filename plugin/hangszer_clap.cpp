@@ -40,8 +40,8 @@ Plugin *self_of(const clap_plugin_t *p) { return static_cast<Plugin *>(p->plugin
 const char *const FEATURES[] = { CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO, nullptr };
 
 const clap_plugin_descriptor_t DESCRIPTOR = {
-	CLAP_VERSION_INIT, "dev.hangszer.synth", "Hangszer Synth", "Hangszer", "", "", "", "0.5.0",
-	"Two layers with resonant filters and sweeps, touch response, LFO movement and stereo chorus.", FEATURES
+	CLAP_VERSION_INIT, "dev.hangszer.synth", "GT83", "GT83", "", "", "", "0.8.0",
+	"Two layers with resonant filters and sweeps, touch response, LFO movement, ring modulator, gliding and stereo chorus.", FEATURES
 };
 
 // Audio: one stereo output.
@@ -242,6 +242,9 @@ bool params_info(const clap_plugin_t *, uint32_t index, clap_param_info_t *info)
 	*info = {};
 	info->id = index;
 	info->flags = CLAP_PARAM_IS_AUTOMATABLE;
+	if (synth::PARAMS[index].unit == synth::SMOOTH_OR_STEPS) {
+		info->flags |= CLAP_PARAM_IS_STEPPED;
+	}
 	std::snprintf(info->name, sizeof(info->name), "%s", synth::PARAMS[index].name);
 	std::snprintf(info->module, sizeof(info->module), "%s", synth::PARAMS[index].section);
 	info->min_value = 0.0;
@@ -335,8 +338,8 @@ const clap_plugin_state_t STATE = { state_save, state_load };
 
 // Pages of up to 8 knobs, which Bitwig shows on the device.
 using namespace synth;
-const int PAGE_COUNT = 9;
-const char *const PAGE_NAMES[PAGE_COUNT] = { "1 Source", "1 Filter", "1 Shape", "2 Source", "2 Filter", "2 Shape", "Motion + Chorus", "Touch", "Master" };
+const int PAGE_COUNT = 10;
+const char *const PAGE_NAMES[PAGE_COUNT] = { "1 Source", "1 Filter", "1 Shape", "2 Source", "2 Filter", "2 Shape", "Motion + Chorus", "Touch", "Master", "Ring + Glide" };
 const int PAGES[PAGE_COUNT][8] = {
 	{ SAW, SQUARE, PULSE_WIDTH, SINE, NOISE, PWM_SPEED, PWM_DEPTH, VOLUME },
 	{ HP_CUTOFF, HP_RESONANCE, LP_CUTOFF, LP_RESONANCE, SWEEP_START, SWEEP_PEAK, SWEEP_ATTACK, SWEEP_DECAY },
@@ -346,7 +349,8 @@ const int PAGES[PAGE_COUNT][8] = {
 	{ ATTACK_2, DECAY_2, SUSTAIN_2, RELEASE_2, SWEEP_RELEASE_2, DETUNE, OCTAVE_2, VOLUME_2 },
 	{ LFO_SPEED, LFO_PITCH, LFO_FILTER, LFO_VOLUME, CHORUS, CHORUS_SPEED, DETUNE, -1 },
 	{ HIT_BRIGHT, HIT_LOUD, PRESS_BRIGHT, PRESS_LOUD, HIT_BRIGHT_2, HIT_LOUD_2, PRESS_BRIGHT_2, PRESS_LOUD_2 },
-	{ BRILLIANCE, RESONANCE, KEY_FOLLOW, SPREAD, BEND_RANGE, -1, -1, -1 },
+	{ BRILLIANCE, RESONANCE, KEY_FOLLOW, SPREAD, BEND_RANGE, MASTER_GAIN, -1, -1 },
+	{ RING_MIX, RING_SPEED, RING_DEPTH, RING_ATTACK, RING_DECAY, GLIDE, GLIDE_STEPS, -1 },
 };
 
 uint32_t pages_count(const clap_plugin_t *) { return PAGE_COUNT; }

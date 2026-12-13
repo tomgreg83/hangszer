@@ -173,6 +173,37 @@ int main(int argc, char **argv) {
 		drag(point(panel::SWEEP_GRAPH, SWEEP_RELEASE, SWEEP_START), 10, 0);
 		expect("dragging its last point sideways turns Fall", knob_at(SWEEP_RELEASE) > fall, knob_at(SWEEP_RELEASE));
 
+		for (const panel::Control &c : layout.controls) {
+			if (c.id == GLIDE_STEPS) {
+				const NSPoint at = NSMakePoint(c.x + panel::CELL_W / 2, c.y + 22);
+				drag(at, 0, 0);
+				const float once = knob_at(GLIDE_STEPS);
+				drag(at, 0, 0);
+				expect("clicking the Slide switch flips it, and back", once == 1 && knob_at(GLIDE_STEPS) == 0, once);
+			}
+		}
+
+		// The master gain: turn it down, then pick a ready-made sound.
+		drag(NSMakePoint(layout.controls.back().x + 33, layout.controls.back().y + 36), 0, 60);
+		const float quiet = knob_at(MASTER_GAIN);
+		expect("the master gain knob is the big one in the corner", layout.controls.back().id == MASTER_GAIN && layout.controls.back().big && quiet < to_position(MASTER_GAIN, 0), quiet);
+		for (NSView *part in view.subviews) {
+			if ([part isKindOfClass:[NSPopUpButton class]]) {
+				NSPopUpButton *menu = static_cast<NSPopUpButton *>(part);
+				[menu selectItemAtIndex:2];
+				[NSApp sendAction:menu.action to:menu.target from:menu];
+			}
+		}
+		expect("a ready-made sound changes the knobs but not the loudness", knob_at(MASTER_GAIN) == quiet && std::fabs(knob_at(LP_CUTOFF) - to_position(LP_CUTOFF, PRESETS[1].values[LP_CUTOFF])) < 1e-5, knob_at(MASTER_GAIN));
+		// Back to the starting sound for the picture.
+		for (NSView *part in view.subviews) {
+			if ([part isKindOfClass:[NSPopUpButton class]]) {
+				NSPopUpButton *menu = static_cast<NSPopUpButton *>(part);
+				[menu selectItemAtIndex:1];
+				[NSApp sendAction:menu.action to:menu.target from:menu];
+			}
+		}
+
 		picture = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
 		[view cacheDisplayInRect:view.bounds toBitmapImageRep:picture];
 		[[picture representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"bin/panel_dragged.png" atomically:YES];

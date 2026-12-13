@@ -67,7 +67,9 @@ void SynthStream::load_preset(const String &name) {
 	for (const synth::Preset &preset : synth::PRESETS) {
 		if (name == preset.name) {
 			for (int i = 0; i < synth::PARAM_COUNT; i++) {
-				knobs[i] = synth::to_position(i, preset.values[i]);
+				if (i != synth::MASTER_GAIN) {
+					knobs[i] = synth::to_position(i, preset.values[i]);
+				}
 			}
 		}
 	}

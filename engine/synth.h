@@ -8,7 +8,8 @@
 // A two-layer synth in the spirit of the big 70s polysynths. Each note has two layers, each with:
 // saw + square + noise -> high-pass -> low-pass (both resonant), then the sine joins, then volume. A sweep moves both
 // filters, they follow the keyboard, and how hard a key is hit and pressed changes brightness and loudness.
-// Slow oscillators (LFOs) keep the sound moving, and a stereo chorus widens the whole thing.
+// Slow oscillators (LFOs) keep the sound moving. A ring modulator and a stereo chorus work on the whole thing, and a
+// new note can glide in from the one before.
 namespace synth {
 
 // MIDI note 69 = A4 = 440 Hz. An octave (12 notes) doubles it.
@@ -67,12 +68,21 @@ public:
 
 	// `id` names the key being held, so the same key can be let go later even if its pitch has changed since.
 	void note_on(int id, int note, float velocity) {
-		bool sounding = false;
+		bool sounding = false, holding = false;
 		for (const Voice &v : voices) {
 			sounding = sounding || v.active;
+			holding = holding || (v.active && !v.released && !v.pedalled);
 		}
 		if (!sounding) {    // from silence, settings apply at once instead of gliding there
 			update(1.0f);
+		}
+		ring_rising = ring_rising || !holding;    // the ring sweep starts again only after all keys were up
+		// Notes struck together count as one chord: each glides from whatever was played before the chord.
+		const float to = (note - 60) / 12.0f;
+		if (!played || clock - chord_at > static_cast<uint64_t>(0.03f * sample_rate)) {
+			chord_glides = played;
+			chord_from = latest_pitch();
+			chord_at = clock;
 		}
 		Voice &v = pick(id);
 		if (!v.active) {
@@ -95,6 +105,11 @@ public:
 		v.own_pressure = 0.0f;
 		v.tuning_to = v.tuning = 0.0f;
 		set_pitch(v, note);
+		v.glide = chord_glides ? chord_from - to : 0.0f;
+		played = true;
+		latest = static_cast<int>(&v - voices.data());
+		latest_age = v.age;
+		latest_to = to;
 		for (Layer &layer : v.layer) {
 			layer.stage = ATTACKING;
 			layer.sweep_rising = true;
@@ -166,6 +181,8 @@ public:
 		delay = {};
 		sustain = false;
 		shared_pressure = wheel = wheel_to = 0.0f;
+		played = ring_rising = false;
+		ring_level = ring_phase = 0.0f;
 	}
 
 	// One moment of sound, left and right.
@@ -185,8 +202,25 @@ public:
 				sum += render(v);
 			}
 		}
+		clock++;
+		// The ring modulator: everything multiplied by a sine. Its speed climbs once, then falls back.
+		if (ring_rising) {
+			ring_level += 1.0f / (value[RING_ATTACK] * sample_rate);
+			if (ring_level >= 1.0f) {
+				ring_level = 1.0f;
+				ring_rising = false;
+			}
+		} else {
+			ring_level -= ring_level * ring_fall_step;
+		}
+		if (value[RING_MIX] > 0.0f) {
+			advance(ring_phase, std::fmin(value[RING_SPEED] * std::exp2(ring_level * value[RING_DEPTH]), 0.45f * sample_rate));
+			sum *= 1.0f - value[RING_MIX] + value[RING_MIX] * std::sin(ring_phase * TURN);
+		}
 		const float dry = std::tanh(sum * 0.4f);    // many loud notes round off softly instead of clipping
 		chorus(dry, left, right);
+		left *= gain;
+		right *= gain;
 	}
 
 private:
@@ -215,6 +249,7 @@ private:
 		float octaves_from_c = 0.0f;    // the key's distance from middle C
 		float own_pressure = 0.0f, pressure = 0.0f;
 		float tuning_to = 0.0f, tuning = 0.0f;    // semitones
+		float glide = 0.0f;    // octaves still to travel
 		Layer layer[LAYERS];
 	};
 
@@ -223,6 +258,15 @@ private:
 	float sample_rate = 44100.0f, smoothing = 0.1f, finger_smoothing = 0.01f;
 	float wheel = 0.0f, wheel_to = 0.0f, shared_pressure = 0.0f;
 	bool sustain = false;
+	// Gliding: the latest note played, and where the current chord comes from.
+	bool played = false, chord_glides = false;
+	int latest = 0;
+	uint32_t latest_age = 0;
+	float latest_to = 0.0f, chord_from = 0.0f;
+	uint64_t clock = 0, chord_at = 0;
+	float gain = 1.0f;
+	bool ring_rising = false;
+	float ring_level = 0.0f, ring_phase = 0.0f, ring_fall_step = 0.0f;
 	float decay_step[LAYERS] = {}, release_step[LAYERS] = {}, settle_step[LAYERS] = {}, fall_step[LAYERS] = {};
 	float lfo_phase = 0, lfo = 0, chorus_phase = 0;
 	float pwm_phase[LAYERS] = {};
@@ -240,6 +284,8 @@ private:
 		smoothing = 1.0f - std::exp(-CONTROL_EVERY / (0.008f * sample_rate));
 		finger_smoothing = 1.0f - std::exp(-1.0f / (0.008f * sample_rate));
 		auto step = [&](float seconds) { return 1.0f - std::exp(-4.6f / (seconds * sample_rate)); };
+		ring_fall_step = step(value[RING_DECAY]);
+		gain = value[MASTER_GAIN] <= PARAMS[MASTER_GAIN].min + 0.01f ? 0.0f : std::pow(10.0f, value[MASTER_GAIN] / 20.0f);
 		for (int l = 0; l < LAYERS; l++) {
 			const int at = l * LAYER_SIZE;
 			decay_step[l] = step(value[at + DECAY]);
@@ -252,6 +298,12 @@ private:
 	static void set_pitch(Voice &v, int note) {
 		v.hz = note_to_hz(note);
 		v.octaves_from_c = (note - 60) / 12.0f;
+	}
+
+	// Where the latest note is now (it may still be gliding), in octaves from middle C.
+	float latest_pitch() const {
+		const Voice &v = voices[latest];
+		return v.active && v.age == latest_age ? v.octaves_from_c + v.glide : latest_to;
 	}
 
 	static void release(Voice &v) {
@@ -302,12 +354,15 @@ private:
 		v.pressure += (std::fmax(v.own_pressure, shared_pressure) - v.pressure) * finger_smoothing;
 		v.tuning += (v.tuning_to - v.tuning) * finger_smoothing;
 		const float bend = (wheel * value[BEND_RANGE] + v.tuning) / 12.0f;    // octaves
-		const float pitch = v.hz * std::exp2(bend + lfo * value[LFO_PITCH] / 1200.0f);
+		const float left = std::fmax(0.0f, std::fabs(v.glide) - 1.0f / (std::fmax(value[GLIDE], 1e-5f) * sample_rate));
+		v.glide = std::copysign(left, v.glide);
+		const float shift = bend + (value[GLIDE_STEPS] > 0.5f ? std::round(v.glide * 12.0f) / 12.0f : v.glide);
+		const float pitch = v.hz * std::exp2(shift + lfo * value[LFO_PITCH] / 1200.0f);
 		const float second = std::exp2(value[OCTAVE_2] + value[DETUNE] / 1200.0f);
 		for (int l = 0; l < LAYERS; l++) {
 			if (v.layer[l].stage != DONE) {
 				const float off = std::exp2(v.layer[l].off_pitch * value[SPREAD] * 10.0f / 1200.0f);    // up to 10 cents
-				sum += render_layer(v, l, pitch * off * (l == 0 ? 1.0f : second), v.octaves_from_c + bend);
+				sum += render_layer(v, l, pitch * off * (l == 0 ? 1.0f : second), v.octaves_from_c + shift);
 				alive = alive || v.layer[l].stage != DONE;
 			}
 		}

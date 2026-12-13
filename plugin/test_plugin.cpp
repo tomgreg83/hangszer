@@ -119,6 +119,20 @@ static double loudness(const std::vector<float> &s, double from, double to) {
 	return std::sqrt(sum / (b - a));
 }
 
+// How strong one frequency is in a stretch of sound.
+static double tone(const std::vector<float> &s, double hz, double from, double to) {
+	double re = 0, im = 0;
+	const size_t a = static_cast<size_t>(from * RATE), b = static_cast<size_t>(to * RATE);
+	for (size_t i = a; i < b; i++) {
+		const double fade = 0.5 - 0.5 * std::cos(6.283185307 * (i - a) / (b - a));
+		re += s[i] * fade * std::cos(6.283185307 * hz * i / RATE);
+		im += s[i] * fade * std::sin(6.283185307 * hz * i / RATE);
+	}
+	return 4 * std::sqrt(re * re + im * im) / (b - a);
+}
+
+static double pitch_between(const std::vector<float> &s, double from, double to);
+
 // Measures something in every 50 ms slice and returns how much it varies: highest / lowest.
 template <typename F>
 static double movement(const std::vector<float> &s, F measure) {
@@ -171,6 +185,10 @@ static double pitch(const std::vector<float> &s, double from = 0.1) {
 	return cycles > 0 ? cycles * double(RATE) / (last - first) : 0;
 }
 
+static double pitch_between(const std::vector<float> &s, double from, double to) {
+	return pitch(std::vector<float>(s.begin() + static_cast<size_t>(from * RATE), s.begin() + static_cast<size_t>(to * RATE)), 0.001);
+}
+
 static std::string saved;
 static size_t read_at = 0;
 static int64_t write_some(const clap_ostream_t *, const void *data, uint64_t size) {
@@ -203,7 +221,7 @@ int main(int argc, char **argv) {
 	const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
 	const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
 	const auto *pages = static_cast<const clap_plugin_remote_controls_t *>(plugin->get_extension(plugin, CLAP_EXT_REMOTE_CONTROLS));
-	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 9);
+	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 10);
 	expect("it has every knob", params->count(plugin) == synth::PARAM_COUNT, params->count(plugin));
 	char text[64];
 	params->value_to_text(plugin, synth::LP_CUTOFF, synth::default_position(synth::LP_CUTOFF), text, sizeof(text));
@@ -403,6 +421,69 @@ int main(int argc, char **argv) {
 	expect("...and without it they are identical", same < 0.05, same);
 	plugin->reset(plugin);
 
+	// Ring modulator: a 440 Hz sine multiplied by 100 Hz leaves 340 and 540 Hz, and no 440.
+	s = hold(plugin, { { RING_MIX, 1 }, { RING_SPEED, 100 } }, 69, 1);
+	expect("ring modulator gives the sum and difference", tone(s, 340, 0.3, 1) > 0.05 && tone(s, 540, 0.3, 1) > 0.05, tone(s, 340, 0.3, 1));
+	expect("...and takes the note itself away", tone(s, 440, 0.3, 1) < 0.005, tone(s, 440, 0.3, 1));
+	s = hold(plugin, { { RING_SPEED, 100 } }, 69, 1);
+	expect("...and does nothing at zero", tone(s, 440, 0.3, 1) > 0.1 && tone(s, 340, 0.3, 1) < 0.005, tone(s, 440, 0.3, 1));
+	// Its speed sweep: 2 octaves up is 400 Hz (a 40 Hz difference tone), falling back to 100 Hz (340 Hz).
+	auto ringing = [&] {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		knob(RING_MIX, 1);
+		knob(RING_SPEED, to_position(RING_SPEED, 100));
+		knob(RING_DEPTH, to_position(RING_DEPTH, 2));
+		knob(RING_ATTACK, 0);
+		knob(RING_DECAY, to_position(RING_DECAY, 1));
+		note(CLAP_EVENT_NOTE_ON, 69);
+		return run(plugin, 3);
+	};
+	s = ringing();
+	expect("the ring sweep starts fast and settles", tone(s, 340, 2.4, 3) > 0.05 && tone(s, 340, 0, 0.2) < 0.02, tone(s, 340, 0, 0.2));
+	note(CLAP_EVENT_NOTE_ON, 33);    // a second key while the first is held
+	s = run(plugin, 0.2);
+	expect("...does not start again while a key is down", tone(s, 340, 0, 0.2) > 0.05, tone(s, 340, 0, 0.2));
+	note(CLAP_EVENT_NOTE_OFF, -1);
+	run(plugin, 0.5);
+	note(CLAP_EVENT_NOTE_ON, 69);
+	s = run(plugin, 0.2);
+	expect("...and does after all keys were up", tone(s, 340, 0, 0.2) < 0.02, tone(s, 340, 0, 0.2));
+
+	// Gliding. One second per octave, from A3 (220 Hz) to A4 (440 Hz).
+	auto glide_from = [&](float steps, int from_key, std::vector<int> keys) {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		knob(GLIDE, to_position(GLIDE, 1));
+		knob(GLIDE_STEPS, steps);
+		note(CLAP_EVENT_NOTE_ON, from_key);
+		const std::vector<float> first = run(plugin, 0.3);
+		note(CLAP_EVENT_NOTE_OFF, -1);
+		run(plugin, 0.5);
+		for (int key : keys) {
+			note(CLAP_EVENT_NOTE_ON, key);
+		}
+		return std::make_pair(first, run(plugin, 1.6));
+	};
+	auto glided = glide_from(0, 57, { 69 });
+	expect("the very first note does not glide", std::fabs(pitch(glided.first, 0.05) - 220) < 1, pitch(glided.first, 0.05));
+	s = glided.second;
+	expect("the next note starts from the one before", std::fabs(pitch_between(s, 0.02, 0.08) - 227.8) < 4, pitch_between(s, 0.02, 0.08));
+	expect("...is half way after half a second", std::fabs(pitch_between(s, 0.47, 0.53) - 311) < 5, pitch_between(s, 0.47, 0.53));
+	expect("...and arrives", std::fabs(pitch_between(s, 1.1, 1.5) - 440) < 1, pitch_between(s, 1.1, 1.5));
+	const double slide = pitch_between(s, 0.255, 0.285) / pitch_between(s, 0.215, 0.245);
+	s = glide_from(1, 57, { 69 }).second;
+	const double step = pitch_between(s, 0.255, 0.285) / pitch_between(s, 0.215, 0.245);
+	expect("smooth gliding keeps moving", slide > 1.02, slide);
+	expect("...steps stay on a semitone, then jump", std::fabs(step - 1) < 0.005, step);
+	s = glide_from(0, 69, { 57, 69 }).second;
+	expect("notes of one chord glide from the chord before, not from each other", tone(s, 440, 0, 0.1) > 0.1, tone(s, 440, 0, 0.1));
+	plugin->reset(plugin);
+
+	const double plain = peak(hold(plugin, {}, 69, 1), 0.3);
+	expect("master gain at -6 dB halves the sound", std::fabs(peak(hold(plugin, { { MASTER_GAIN, -6.02f } }, 69, 1), 0.3) / plain - 0.5) < 0.01);
+	expect("...and all the way down is silent", peak(hold(plugin, { { MASTER_GAIN, -48 } }, 69, 1), 0.3) == 0);
+
 	// The worst case: everything full, 16 notes, both resonances up, then the other extreme.
 	for (double extreme : { 1.0, 0.0 }) {
 		for (int i = 0; i < synth::PARAM_COUNT; i++) {
@@ -411,6 +492,7 @@ int main(int argc, char **argv) {
 		knob(synth::ATTACK, 0);
 		knob(synth::SUSTAIN, 1);
 		knob(synth::VOLUME, 1);
+		knob(synth::MASTER_GAIN, synth::to_position(synth::MASTER_GAIN, 0));    // gain above 0 dB may exceed full scale
 		for (int k = 0; k < 16; k++) {
 			note(CLAP_EVENT_NOTE_ON, 24 + k * 6);
 		}
