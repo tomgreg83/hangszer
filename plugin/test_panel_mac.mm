@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "panel_layout.h"
+#include "panel_view.h"
 #include "../engine/presets.h"
 
 static int failed = 0;
@@ -190,32 +190,14 @@ int main(int argc, char **argv) {
 		drag(NSMakePoint(layout.controls.back().x + layout.controls.back().width / 2, layout.controls.back().y + 36), 0, 60);
 		const float quiet = knob_at(MASTER_GAIN);
 		expect("the master gain knob is the big one", layout.controls.back().id == MASTER_GAIN && layout.controls.back().big && quiet < to_position(MASTER_GAIN, 0), quiet);
-		for (NSView *part in view.subviews) {
-			if ([part isKindOfClass:[NSPopUpButton class]]) {
-				NSPopUpButton *menu = static_cast<NSPopUpButton *>(part);
-				[menu selectItemAtIndex:1];
-				[NSApp sendAction:menu.action to:menu.target from:menu];
-			}
-		}
-		expect("a ready-made sound changes the knobs but not the loudness", knob_at(MASTER_GAIN) == quiet && std::fabs(knob_at(LP_CUTOFF) - to_position(LP_CUTOFF, PRESETS[1].values[LP_CUTOFF])) < 1e-5, knob_at(MASTER_GAIN));
-		// The menu names the preset picked, keeps naming it, and a saved project brings it back.
-		NSPopUpButton *presets = nil;
-		for (NSView *part in view.subviews) {
-			if ([part isKindOfClass:[NSPopUpButton class]]) {
-				presets = static_cast<NSPopUpButton *>(part);
-			}
-		}
-		auto named = [&](int i) { return [presets.titleOfSelectedItem isEqualToString:@(PRESETS[i].name)]; };
-		auto pick = [&](int i) {
-			[presets selectItemAtIndex:i];
-			[NSApp sendAction:presets.action to:presets.target from:presets];
+		auto click = [&](const panel::Box &box) { drag(NSMakePoint(box.x + box.width / 2, box.y + box.height / 2), 0, 0); };
+		auto pick = [&](int i) {    // open the menu, click a name
+			click(panel::preset_button(layout));
+			click(panel::menu_item(layout, i));
 		};
-		auto look = [&]() { [view performSelector:@selector(refresh:) withObject:nil]; };
-		look();
-		expect("the menu shows the preset picked", named(1));
-		drag(point(panel::VOLUME_GRAPH, DECAY, SUSTAIN), 0, -40);
-		look();
-		expect("...also after turning a knob", named(1));
+		pick(1);
+		expect("a ready-made sound changes the knobs but not the loudness", knob_at(MASTER_GAIN) == quiet && std::fabs(knob_at(LP_CUTOFF) - to_position(LP_CUTOFF, PRESETS[1].values[LP_CUTOFF])) < 1e-5, knob_at(MASTER_GAIN));
+		// The plug-in remembers the preset picked, and a saved project brings it back.
 		const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
 		static std::string saved;
 		static size_t read_at = 0;
@@ -229,25 +211,27 @@ int main(int argc, char **argv) {
 			read_at += take;
 			return static_cast<int64_t>(take);
 		} };
-		state->save(plugin, &to_project);
+		auto named = [&]() {    // the preset name a project saved now would hold
+			saved.clear();
+			state->save(plugin, &to_project);
+			return std::string(saved.c_str() + 8 + 4 * PARAM_COUNT);
+		};
+		expect("the plug-in knows the preset picked", named() == PRESETS[1].name);
+		drag(point(panel::VOLUME_GRAPH, DECAY, SUSTAIN), 0, -40);
+		expect("...also after turning a knob", named() == PRESETS[1].name);
+		const std::string project = saved;
 		pick(3);
+		saved = project;
+		read_at = 0;
 		state->load(plugin, &from_project);
-		look();
-		expect("a saved project brings the name back", named(1));
-		saved.resize(8 + 4 * PARAM_COUNT);    // as saved before the name was added
+		expect("a saved project brings the name back", named() == PRESETS[1].name);
+		saved = project.substr(0, 8 + 4 * PARAM_COUNT);    // as saved before the name was added
 		read_at = 0;
 		const bool loaded = state->load(plugin, &from_project);
-		look();
-		expect("a project saved without a name still loads, and shows none", loaded && presets.indexOfSelectedItem == -1);
+		expect("a project saved without a name still loads, and shows none", loaded && named().empty());
 
 		// Back to the starting sound for the picture.
-		for (NSView *part in view.subviews) {
-			if ([part isKindOfClass:[NSPopUpButton class]]) {
-				NSPopUpButton *menu = static_cast<NSPopUpButton *>(part);
-				[menu selectItemAtIndex:1];
-				[NSApp sendAction:menu.action to:menu.target from:menu];
-			}
-		}
+		pick(1);
 
 		picture = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
 		[view cacheDisplayInRect:view.bounds toBitmapImageRep:picture];

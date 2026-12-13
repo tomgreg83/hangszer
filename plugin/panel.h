@@ -1,7 +1,8 @@
 #pragma once
 
-// What the plug-in and its on-screen panel say to each other. The panel is written once per operating system;
-// only the Mac one (panel_mac.mm) exists so far.
+// What the plug-in and its on-screen panel say to each other. What the panel looks like and does is the same everywhere
+// (panel_view.h); each system has one file of its own that opens a window for it: panel_mac.mm, panel_win.cpp,
+// panel_x11.cpp.
 namespace panel {
 
 struct Owner {
@@ -16,7 +17,11 @@ struct Owner {
 
 void *create(const Owner &owner);
 void destroy(void *view);
-void attach(void *view, void *parent_view);    // parent_view: the host's NSView on a Mac
+// parent: the host's NSView on a Mac, HWND on Windows, X11 window number on Linux. `scale`: pixels per point there
+// (a Mac looks after it itself).
+void attach(void *view, void *parent, double scale);
 void show(void *view, bool visible);
+// Linux only: called many times a second on the host's timer, to read the mouse and draw.
+void idle(void *view);
 
 }

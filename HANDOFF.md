@@ -11,9 +11,9 @@ Rewritten 2026-12-13 for a fresh session. Keep it current: change what is out of
 - **Do not touch `~/Desktop/dev/OutRev`.**
 
 ## State right now
-- Everything is committed and pushed to `origin/main`, except what git ignores (below). Commit and push only when he asks.
+- Commit and push only when he asks. Check `git status` for what is where.
 - **Clock and arpeggiator, 2026-12-13** (`engine/arp.h`, knobs 122-125, `note_on_beat` in Godot). Built, tested by measurement, installed, committed; **not tried by him**, not checked inside Bitwig itself. Before it: `bin/before-clock/`. Ready-made sounds leave the arpeggiator alone.
-- **He wants GT83 on Linux and Windows too, not only Mac** (2026-12-13). Engine is plain C++; no build for either has been made or tried (no compilers here), and the panel is Mac only. Proposed: GitHub builds all three on push.
+- **Linux and Windows, 2026-12-13** (he wants GT83 on all three). One set of code: the panel now draws itself (`plugin/paint.h`, `panel_art.h`, `panel_view.h`) and each system has only a window file. Built and tested **on the Mac only**. The Windows and Linux window files were checked for syntax against hand-written stand-in headers, **never compiled for real or run**. `.github/workflows/build.yml` builds both on GitHub once pushed (private repo: it uses the account's monthly free minutes). Next: push, fix what GitHub reports, then he tries it on a real machine.
 - **Harmony (modes, chords, progressions) belongs in the Godot app, not the engine** (recommended 2026-12-13, his go-ahead pending). `music_state.gd` is the start. Next goal he named: generated music from app events, deep pads below and higher notes above, always in harmony.
 - **Warmth work, 2026-12-13,** after he said the sounds were thin, not warm, and off even with Detune 0. Causes found: the saw was upside down against the square and sine and cancelled the lowest tone (up to 34 dB); chords overloaded the output's soft clipper; the chorus bent pitch about 32 cents with no depth control. Fixed, and added Chorus depth, Drive, Warmth and Drift. Every preset but Pure sine got depth 0.35, Drive 0.25, Warmth 0.4, Drift 0.2.
 - **Bass, pan and limits, same day,** after he said it still lacked bass. The sounds converted from slider positions (5 from the manual, 8 local) had filters far too closed and some envelope times far too long: cut-offs, envelope depth and times redone; key follow 0.75 instead of 1. Added Bass and the Pan section (sweep left and right, layers apart). Raised many knob limits (he finds low caps pointless; long attacks are welcome) and made resonance ring much harder at the top. **He has not heard it yet; he means to test it on 2026-12-13.** Before and after clips: `bin/listen/`.
@@ -43,9 +43,10 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
   - 19 in the project: 11 in `engine/presets.h` (five of them converted from the CS-80 manual's patch charts) and 8 designed on GT83's knobs in `engine/presets_own.inc` (Copper horns, Night strings, Slow tide, Neon lead, Glass harp, Floor bass, Iron bells, Dust choir).
   - **8 more on this Mac only**, in `engine/presets_local.inc`: git-ignored, so **never push it**, and git does not back it up. `presets.h` includes it when it is there.
 - **Plug-in:** input from notes, pitch wheel, sustain and expression pedals, channel and per-note pressure, and Bitwig's note expressions. The mod wheel does nothing (he maps it in Bitwig). Its "Presets" menu shows the preset last picked and is saved with the project.
-- **Panel** (Mac only), 1384 x 728: a row per layer, a master column beside them, and three shared rows. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing). Drag up/down, Shift for fine, double-click resets.
-  - His design calls (2026-12-13): **three colours only**, muted ochre (makes the sound), mint (shapes and moves it), marine blue (loudness and playing); no pink. **One typeface everywhere**: Michroma, bundled (`plugin/fonts/`, SIL Open Font License, licence copied into the plug-in). Short graphs.
-  - Title: Microgramma Extd D Bold as outlines, so no font file is shipped for it.
+- **Panel** (all systems), 1384 x 728: a row per layer, a master column beside them, and three shared rows. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing), its own preset menu. Drag up/down, Shift for fine, double-click resets.
+  - His design calls (2026-12-13): **three colours only**, muted ochre (makes the sound), mint (shapes and moves it), marine blue (loudness and playing); no pink. **One typeface everywhere**: Michroma (SIL Open Font License, `plugin/fonts/`; the licence goes out with the plug-in). Short graphs.
+  - `plugin/make_font.py` turns the font into shapes (`font_michroma.h`), so nothing loads a font at run time. Title: Microgramma Extd D Bold as outlines.
+  - Windows and Linux follow the host's screen scale; small text at 100% scale on a 1080p screen is untried.
 - **Godot:** `SynthStream` has notes, knobs, presets, per-note bend, pitch wheel, pressure, and the sustain and expression pedals. The playing controls were checked once by recording Godot's audio; no test in the project covers them. The demo's sliders show **layer 1 only**.
 
 ## Files
@@ -53,11 +54,13 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 |---|---|
 | `ENGINE.md` | The guide: sound, knobs, Godot calls, pairing data with sound. |
 | `engine/params.h`, `synth.h`, `effects.h`, `presets*` | The sound. Plain C++: **never include Godot or plug-in code here.** `params.h` lists every knob. |
-| `plugin/hangszer_clap.cpp` | The CLAP plug-in (18 knob pages for Bitwig, saved with the project). |
+| `plugin/hangszer_clap.cpp` | The CLAP plug-in (19 knob pages for Bitwig, saved with the project). |
 | `plugin/panel_layout.h` | Where everything sits, plain C++. |
-| `plugin/panel_mac.mm`, `panel_art_mac.h`, `title_gt83.h` | Mac drawing and mouse. |
-| `plugin/test_plugin.cpp`, `test_panel_mac.mm` | Headless tests; the panel test writes `bin/panel.png` and `bin/panel_dragged.png`. |
-| `godot_ext/`, `synth.gdextension` | The engine as a Godot extension (Mac line only). |
+| `plugin/panel_view.h`, `panel_art.h`, `paint.h` | What the panel looks like and does, on every system. |
+| `plugin/panel_mac.mm`, `panel_win.cpp`, `panel_x11.cpp` | One window file per system: change these only for window or mouse plumbing. |
+| `plugin/build.sh`, `.github/workflows/build.yml` | Build and test here; GitHub builds Windows and Linux. |
+| `plugin/test_plugin.cpp`, `test_view.cpp`, `test_panel_mac.mm` | Headless tests. `test_view` writes `bin/panel_view.bmp` and `panel_menu.bmp`; the Mac one `bin/panel.png`. |
+| `godot_ext/`, `synth.gdextension` | The engine as a Godot extension (Windows and Linux lines listed, not yet built). |
 | `demo.*`, `synth_panel.gd` | Godot demo. |
 | `modal_instrument.gd`, `music_state.gd`, `instrument_recipe.gd`, `recipe_panel.gd` | The mode-based instrument, modes and chords, and the older overtone sound, in GDScript. |
 
@@ -66,12 +69,12 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 - **Add new knobs only at the END** of the list in `params.h`, and give every preset a value in **all three** of `presets.h`, `presets_own.inc` and `presets_local.inc` (a missing one becomes 0 without warning). Then update the knob count in `test_demo.gd` and the tables in `ENGINE.md`.
 - **Keep the plug-in id `dev.hangszer.synth`** and the file name `HangszerSynth.clap`: hosts find the plug-in by the id. "hangszer" (Hungarian for instrument) is the old name, kept on purpose.
 - He is not worried about older saved sounds yet: no compatibility code.
-- In the Mac panel code, avoid type names macOS already uses (`Point`, `Handle`).
+- In panel code, mind words the systems already own: macOS types (`Point`, `Handle`), Windows macros (`small`, `near`, `far`), X11's (`None`, `Window`).
 
 ## Build and test (run from this folder)
 Plug-in: build, test, and replace the one installed copy in `~/Library/Audio/Plug-Ins/CLAP/`. Leave off `install` to only build and test. He restarts Bitwig afterwards.
 ```bash
-sh plugin/build_mac.sh install
+sh plugin/build.sh install
 ```
 Godot extension, after changes in `engine/` or `godot_ext/`:
 ```bash

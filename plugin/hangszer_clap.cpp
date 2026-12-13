@@ -4,14 +4,13 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
 #include "../engine/synth.h"
-#ifdef __APPLE__
 #include "panel.h"
 #include "panel_layout.h"
-#endif
 
 namespace {
 
@@ -33,6 +32,8 @@ struct Plugin {
 	std::atomic<unsigned> moved{ 0 }, passed{ 0 };
 	int preset = 0;    // the preset last picked, -1: not known. The knobs start as preset 0. Main thread only.
 	void *view = nullptr;
+	double sharpness = 1.0;    // pixels per point, as the host says (not used on a Mac)
+	clap_id timer = CLAP_INVALID_ID;    // Linux: the host's timer that runs the panel
 	int32_t note_ids[128];    // the host's number for the note on each key, in case it only names that
 };
 
@@ -418,7 +419,6 @@ bool pages_get(const clap_plugin_t *, uint32_t index, clap_remote_controls_page_
 
 const clap_plugin_remote_controls_t REMOTE_CONTROLS = { pages_count, pages_get };
 
-#ifdef __APPLE__
 // The panel.
 void record(Plugin *self, uint16_t type, int id, float value) {
 	const unsigned at = self->moved.load();
@@ -446,12 +446,29 @@ void panel_turn(void *context, int id, float position) {
 	record(self, CLAP_EVENT_PARAM_VALUE, id, synth::clamp01(position));
 }
 
-bool gui_supported(const clap_plugin_t *, const char *api, bool floating) { return !floating && !std::strcmp(api, CLAP_WINDOW_API_COCOA); }
+#if defined(__APPLE__)
+const char *const WINDOW_API = CLAP_WINDOW_API_COCOA;
+#elif defined(_WIN32)
+const char *const WINDOW_API = CLAP_WINDOW_API_WIN32;
+#else
+const char *const WINDOW_API = CLAP_WINDOW_API_X11;
+#define PANEL_NEEDS_TIMER    // X11 does not call us back: the host's timer does
+#endif
+
+bool gui_supported(const clap_plugin_t *, const char *api, bool floating) { return !floating && !std::strcmp(api, WINDOW_API); }
 bool gui_preferred(const clap_plugin_t *, const char **api, bool *floating) {
-	*api = CLAP_WINDOW_API_COCOA;
+	*api = WINDOW_API;
 	*floating = false;
 	return true;
 }
+
+const clap_host_timer_support_t *host_timers(const Plugin *self) {
+	if (!self->host || !self->host->get_extension) {
+		return nullptr;
+	}
+	return static_cast<const clap_host_timer_support_t *>(self->host->get_extension(self->host, CLAP_EXT_TIMER_SUPPORT));
+}
+
 bool gui_create(const clap_plugin_t *p, const char *api, bool floating) {
 	Plugin *self = self_of(p);
 	if (!gui_supported(p, api, floating)) {
@@ -459,21 +476,42 @@ bool gui_create(const clap_plugin_t *p, const char *api, bool floating) {
 	}
 	if (!self->view) {
 		self->view = panel::create({ self, panel_get, panel_grab, panel_turn, panel_release, panel_preset, panel_pick });
+#ifdef PANEL_NEEDS_TIMER
+		const clap_host_timer_support_t *timers = host_timers(self);
+		if (!timers || !timers->register_timer(self->host, 30, &self->timer)) {
+			panel::destroy(self->view);
+			self->view = nullptr;
+		}
+#endif
 	}
 	return self->view != nullptr;
 }
 void gui_destroy(const clap_plugin_t *p) {
 	Plugin *self = self_of(p);
+	if (self->timer != CLAP_INVALID_ID) {
+		const clap_host_timer_support_t *timers = host_timers(self);
+		if (timers) {
+			timers->unregister_timer(self->host, self->timer);
+		}
+		self->timer = CLAP_INVALID_ID;
+	}
 	if (self->view) {
 		panel::destroy(self->view);
 		self->view = nullptr;
 	}
 }
-bool gui_scale(const clap_plugin_t *, double) { return false; }    // a Mac handles sharp screens by itself
-bool gui_size(const clap_plugin_t *, uint32_t *width, uint32_t *height) {
+bool gui_scale(const clap_plugin_t *p, double scale) {
+#ifdef __APPLE__
+	return false;    // a Mac handles sharp screens by itself
+#else
+	self_of(p)->sharpness = scale < 1.0 ? 1.0 : (scale > 3.0 ? 3.0 : scale);
+	return true;
+#endif
+}
+bool gui_size(const clap_plugin_t *p, uint32_t *width, uint32_t *height) {
 	const panel::Layout layout = panel::make_layout();
-	*width = static_cast<uint32_t>(layout.width);
-	*height = static_cast<uint32_t>(layout.height);
+	*width = static_cast<uint32_t>(layout.width * self_of(p)->sharpness + 0.5);
+	*height = static_cast<uint32_t>(layout.height * self_of(p)->sharpness + 0.5);
 	return true;
 }
 bool gui_resizable(const clap_plugin_t *) { return false; }
@@ -485,10 +523,18 @@ bool gui_resize(const clap_plugin_t *p, uint32_t width, uint32_t height) {
 	return width == w && height == h;
 }
 bool gui_parent(const clap_plugin_t *p, const clap_window_t *window) {
-	if (!self_of(p)->view) {
+	Plugin *self = self_of(p);
+	if (!self->view) {
 		return false;
 	}
-	panel::attach(self_of(p)->view, window->cocoa);
+#if defined(__APPLE__)
+	void *parent = window->cocoa;
+#elif defined(_WIN32)
+	void *parent = window->win32;
+#else
+	void *parent = reinterpret_cast<void *>(static_cast<uintptr_t>(window->x11));
+#endif
+	panel::attach(self->view, parent, self->sharpness);
 	return true;
 }
 bool gui_transient(const clap_plugin_t *, const clap_window_t *) { return false; }
@@ -507,13 +553,17 @@ bool gui_hide(const clap_plugin_t *p) {
 }
 
 const clap_plugin_gui_t GUI = { gui_supported, gui_preferred, gui_create, gui_destroy, gui_scale, gui_size, gui_resizable, gui_hints, gui_adjust, gui_resize, gui_parent, gui_transient, gui_title, gui_show, gui_hide };
-#endif
+
+void on_timer(const clap_plugin_t *p, clap_id) {
+	if (self_of(p)->view) {
+		panel::idle(self_of(p)->view);
+	}
+}
+const clap_plugin_timer_support_t TIMER = { on_timer };
 
 bool init(const clap_plugin_t *) { return true; }
 void destroy(const clap_plugin_t *p) {
-#ifdef __APPLE__
 	gui_destroy(p);
-#endif
 	delete self_of(p);
 }
 bool activate(const clap_plugin_t *p, double rate, uint32_t, uint32_t) {
@@ -536,11 +586,12 @@ const void *get_extension(const clap_plugin_t *, const char *id) {
 	if (!std::strcmp(id, CLAP_EXT_PARAMS)) {
 		return &PARAMS_EXT;
 	}
-#ifdef __APPLE__
 	if (!std::strcmp(id, CLAP_EXT_GUI)) {
 		return &GUI;
 	}
-#endif
+	if (!std::strcmp(id, CLAP_EXT_TIMER_SUPPORT)) {
+		return &TIMER;
+	}
 	if (!std::strcmp(id, CLAP_EXT_STATE)) {
 		return &STATE;
 	}

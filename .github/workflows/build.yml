@@ -1,0 +1,49 @@
+# GitHub builds and tests the plug-in and the Godot library on real Windows and Linux machines. The finished files are
+# at the bottom of each run's page (Actions tab), under "Artifacts". The Mac version is built at home.
+name: Windows and Linux
+
+on:
+  push:
+    branches: [main]
+    paths: ["engine/**", "plugin/**", "godot_ext/**", "SConstruct", ".github/workflows/build.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-2022 }
+          - { name: linux, os: ubuntu-22.04 }    # an older Linux, so the files also run on newer ones
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: X11 headers
+        if: matrix.name == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev
+      - name: Fetch the tools (thirdparty/ is not in the repository)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 1.2.11 https://github.com/free-audio/clap.git thirdparty/clap
+          git clone --depth 1 --branch godot-4.5-stable https://github.com/godotengine/godot-cpp.git thirdparty/godot-cpp
+          pip install scons==4.11.1
+      - name: Build and test the plug-in
+        shell: bash
+        run: sh plugin/build.sh
+      - name: Build the Godot library
+        shell: bash
+        run: scons -j4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gt83-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            bin/HangszerSynth.clap
+            bin/HangszerSynth-Michroma-OFL.txt
+            bin/libsynth.*.dll
+            bin/libsynth.*.so

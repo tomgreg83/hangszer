@@ -1,6 +1,22 @@
 // Headless check of the plug-in: loads it the way a DAW does, sends notes and knob moves, and measures the sound.
 #include <clap/clap.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#undef near
+#undef far
+#undef small
+// The two calls this test needs, under the names the other systems use.
+static void *dlopen(const char *path, int) { return LoadLibraryA(path); }
+static void *dlsym(void *library, const char *name) { return reinterpret_cast<void *>(GetProcAddress(static_cast<HMODULE>(library), name)); }
+static const char *dlerror() { return "the library could not be loaded"; }
+static const int RTLD_NOW = 0;
+#else
 #include <dlfcn.h>
+#endif
 
 #include <chrono>
 #include <cmath>

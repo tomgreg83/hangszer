@@ -168,9 +168,9 @@ sweep starts from, and "Portamento".
 
 - **Delay and LFO do not follow the clock.** Delay Time and LFO Speed can be set to match a tempo, but they do not lock
   to the beat.
-- **Tried on Mac only.** The engine is plain C++. Windows and Linux libraries are listed in `synth.gdextension` but
-  have not been built or tried; release builds are also needed for an exported app. The plug-in's panel is Mac only:
-  elsewhere a host shows the knob pages.
+- **Tried on Mac only.** The engine and the panel are plain C++ for all three systems, but Windows and Linux have not
+  been built or tried yet; `.github/workflows/build.yml` builds them on GitHub. Release builds of the Godot library are
+  also needed for an exported app.
 - To use it in another project, that project needs `synth.gdextension` and the built library in `bin/`.
 
 ## 7. Staying in key
