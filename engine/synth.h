@@ -233,7 +233,7 @@ public:
 		expression = expression_to = 1.0f;
 		trem_phase = lfo_phase = 0.0f;
 		tone[0] = tone[1] = Tone();
-		loudest = swell = copy[0] = copy[1] = pan_phase = 0.0f;
+		loudest = swell = copy[0] = copy[1] = side_low[0] = side_low[1] = pan_phase = 0.0f;
 		played = ring_rising = false;
 		ring_level = ring_phase = 0.0f;
 	}
@@ -291,6 +291,8 @@ public:
 		right *= expression;
 		echo.next(left, right, value[ECHO], value[ECHO_TIME], value[ECHO_REPEATS], value[ECHO_TONE], value[ECHO_WOBBLE], value[ECHO_SIDES]);
 		reverb.next(left, right, value[REVERB], value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+		left = std::fabs(left) < 1e-9f ? 0.0f : left;    // the effects' tiny number must not leak out: silence is silence
+		right = std::fabs(right) < 1e-9f ? 0.0f : right;
 		if (value[ECHO] > 0.0f || value[REVERB] > 0.0f) {
 			// Echo and reverb add up: turned down when that gets too loud, rather than clipped.
 			swell = std::fmax(std::fmax(std::fabs(left), std::fabs(right)), swell * let_go);
@@ -367,6 +369,7 @@ private:
 	float ring_level = 0.0f, ring_phase = 0.0f, ring_fall_step = 0.0f;
 	float decay_step[LAYERS] = {}, release_step[LAYERS] = {}, settle_step[LAYERS] = {}, fall_step[LAYERS] = {};
 	float lfo_phase = 0, lfo = 0, chorus_phase = 0;
+	float side_low[2] = {};
 	float trem_phase = 0, hiss = 0, expression = 1.0f, expression_to = 1.0f;
 	float swoop_keep = 0.0f, cut_step = 0.0f;
 	uint32_t hiss_state = 0x2545f491u;
@@ -702,8 +705,10 @@ private:
 		advance(chorus_phase, value[CHORUS_SPEED]);
 		const float mix = value[CHORUS] * 0.5f;
 		auto late = [&](int side, float offset) {
-			const float sway = 0.005f * value[CHORUS_DEPTH] * std::sin((chorus_phase + offset) * TURN);
-			const float samples = (0.012f + sway) * sample_rate;
+			// A triangle, not a sine: the copy stays a fixed amount sharp, then as much flat, which sounds wider.
+			const float turn = chorus_phase + offset - std::floor(chorus_phase + offset);
+			const float sway = 0.005f * value[CHORUS_DEPTH] * (1.0f - 4.0f * std::fabs(turn - 0.5f));
+			const float samples = (0.0055f + sway) * sample_rate;
 			float at = delay_at - std::fmin(samples, DELAY - 2.0f);
 			at += at < 0 ? DELAY : 0;
 			const int before = static_cast<int>(at);
@@ -715,8 +720,16 @@ private:
 		for (float &tail : copy) {
 			tail = std::fabs(tail) < 1e-7f ? 0.0f : tail;
 		}
-		left = dry[0] * (1.0f - mix) + copy[0] * mix;
-		right = dry[1] * (1.0f - mix) + copy[1] * mix;
+		// The bass stays in the middle: only what lies above it is spread to the sides.
+		const float middle = 0.5f * (copy[0] + copy[1]), bass_step = smoothing_for(110.0f, sample_rate);
+		float side = 0.5f * (copy[0] - copy[1]);
+		for (float &low : side_low) {
+			low += (side - low) * bass_step;
+			low = std::fabs(low) < 1e-7f ? 0.0f : low;
+			side -= low;
+		}
+		left = dry[0] * (1.0f - mix) + (middle + side) * mix;
+		right = dry[1] * (1.0f - mix) + (middle - side) * mix;
 		delay_at = (delay_at + 1) % DELAY;
 	}
 };

@@ -49,37 +49,37 @@ inline Layout make_layout() {
 	const int SOURCE = 0xFFA21F, PULSE = 0xF2D313, FILTER = 0x14DDB0, SWEEP = 0xFF3F5E, LOUD = 0x9B78FF, TOUCH = 0x5BE03A, SHARED = 0x3BA5FF, RING = 0xFF4FCB;
 	auto layer = [&](int at, int pwm_speed, int pwm_depth, int touch) {
 		return std::vector<Group>{
-			{ "SOURCE", SOURCE, 3, { { at + SAW, "Saw", 0, 0 }, { at + SQUARE, "Square", 1, 0 }, { at + SINE, "Sine", 2, 0 }, { at + NOISE, "Noise", 0, 1 }, { at + PULSE_WIDTH, "Width", 1, 1 }, { at ? TRIANGLE_2 : TRIANGLE, "Triangle", 2, 1 } } },
+			{ "VCO", SOURCE, 3, { { at + SAW, "Saw", 0, 0 }, { at + SQUARE, "Square", 1, 0 }, { at + SINE, "Sine", 2, 0 }, { at + NOISE, "Noise", 0, 1 }, { at + PULSE_WIDTH, "PW", 1, 1 }, { at ? TRIANGLE_2 : TRIANGLE, "Triangle", 2, 1 } } },
 			{ "PWM", PULSE, 1, { { pwm_speed, "Speed", 0, 0 }, { pwm_depth, "Depth", 0, 1 } } },
-			{ "FILTER", FILTER, 3, { { at + LP_CUTOFF, "Lo cut", 0, 0 }, { at + LP_RESONANCE, "Lo reso", 1, 0 }, { at + HP_CUTOFF, "Hi cut", 0, 1 }, { at + HP_RESONANCE, "Hi reso", 1, 1 }, { at ? SLOPE_2 : SLOPE, "Slope", 2, 0 } } },
-			{ "SWEEP", SWEEP, 5, { { at + SWEEP_START, "Start", 0, 1 }, { at + SWEEP_PEAK, "Peak", 1, 1 }, { at + SWEEP_ATTACK, "Rise", 2, 1 }, { at + SWEEP_DECAY, "Settle", 3, 1 }, { at + SWEEP_RELEASE, "Fall", 4, 1 } }, SWEEP_GRAPH, at },
-			{ "VOLUME", LOUD, 5, { { at + ATTACK, "Attack", 0, 1 }, { at + DECAY, "Decay", 1, 1 }, { at + SUSTAIN, "Sustain", 2, 1 }, { at + RELEASE, "Release", 3, 1 }, { at + VOLUME, "Level", 4, 1 } }, VOLUME_GRAPH, at },
-			{ "TOUCH", TOUCH, 2, { { touch + HIT_BRIGHT, "Hit tone", 0, 0 }, { touch + HIT_LOUD, "Hit loud", 0, 1 }, { touch + PRESS_BRIGHT, "Press tone", 1, 0 }, { touch + PRESS_LOUD, "Press loud", 1, 1 } } },
+			{ "VCF", FILTER, 3, { { at + HP_CUTOFF, "HPF", 0, 0 }, { at + HP_RESONANCE, "RES H", 1, 0 }, { at + LP_CUTOFF, "LPF", 0, 1 }, { at + LP_RESONANCE, "RES L", 1, 1 }, { at ? SLOPE_2 : SLOPE, "Slope", 2, 0 } } },
+			{ "VCF EG", SWEEP, 5, { { at + SWEEP_START, "IL", 0, 1 }, { at + SWEEP_PEAK, "AL", 1, 1 }, { at + SWEEP_ATTACK, "A", 2, 1 }, { at + SWEEP_DECAY, "D", 3, 1 }, { at + SWEEP_RELEASE, "R", 4, 1 } }, SWEEP_GRAPH, at },
+			{ "VCA", LOUD, 5, { { at + ATTACK, "A", 0, 1 }, { at + DECAY, "D", 1, 1 }, { at + SUSTAIN, "S", 2, 1 }, { at + RELEASE, "R", 3, 1 }, { at + VOLUME, "Level", 4, 1 } }, VOLUME_GRAPH, at },
+			{ "TOUCH", TOUCH, 2, { { touch + HIT_BRIGHT, "Init Bril", 0, 0 }, { touch + HIT_LOUD, "Init Lvl", 0, 1 }, { touch + PRESS_BRIGHT, "Aft Bril", 1, 0 }, { touch + PRESS_LOUD, "Aft Lvl", 1, 1 } } },
 		};
 	};
 	std::vector<Group> rows[5] = { layer(0, PWM_SPEED, PWM_DEPTH, 0), layer(LAYER_SIZE, PWM_SPEED_2, PWM_DEPTH_2, TOUCH_SIZE), {}, {}, {} };
-	rows[0].push_back({ "PITCH", SHARED, 2, { { BEND_RANGE, "Wheel", 0, 0 }, { OCTAVE_1, "Octave", 1, 0 }, { FIFTH, "Fifth", 1, 1 } } });
-	rows[1].push_back({ "PITCH", SHARED, 2, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Octave", 1, 0 }, { FIFTH_2, "Fifth", 1, 1 } } });
+	rows[0].push_back({ "FEET", SHARED, 2, { { BEND_RANGE, "Bend", 0, 0 }, { OCTAVE_1, "Feet", 1, 0 }, { FIFTH, "Fifth", 1, 1 } } });
+	rows[1].push_back({ "FEET", SHARED, 2, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Feet", 1, 0 }, { FIFTH_2, "Fifth", 1, 1 } } });
 	rows[2] = {
-		{ "LFO", SHARED, 6, { { LFO_SPEED, "Speed", 0, 0 }, { LFO_PITCH, "Pitch", 1, 0 }, { LFO_FILTER, "Filter", 2, 0 }, { LFO_VOLUME, "Volume", 3, 0 }, { LFO_SHAPE, "Shape", 4, 0 }, { LFO_OWN, "Per note", 5, 0 } } },
-		{ "CHORUS", SHARED, 3, { { CHORUS, "Amount", 0, 0 }, { CHORUS_SPEED, "Speed", 1, 0 }, { CHORUS_DEPTH, "Depth", 2, 0 } } },
-		{ "TREMOLO", SHARED, 3, { { TREMOLO, "Amount", 0, 0 }, { TREMOLO_SPEED, "Speed", 1, 0 }, { TREMOLO_WIDTH, "Sides", 2, 0 } } },
-		{ "PAN", SHARED, 5, { { PAN_SWEEP, "Sweep", 0, 0 }, { PAN_SPEED, "Speed", 1, 0 }, { PAN_SPREAD, "Layers", 2, 0 }, { PAN_OWN, "Per note", 3, 0 }, { PRESS_PAN, "Press", 4, 0 } } },
-		{ "RING MOD", RING, 5, { { RING_MIX, "Amount", 0, 0 }, { RING_SPEED, "Speed", 1, 0 }, { RING_DEPTH, "Sweep", 2, 0 }, { RING_ATTACK, "Rise", 3, 0 }, { RING_DECAY, "Fall", 4, 0 } } },
+		{ "SUB OSC (LFO)", SHARED, 6, { { LFO_SPEED, "Speed", 0, 0 }, { LFO_PITCH, "VCO", 1, 0 }, { LFO_FILTER, "VCF", 2, 0 }, { LFO_VOLUME, "VCA", 3, 0 }, { LFO_SHAPE, "Function", 4, 0 }, { LFO_OWN, "Per note", 5, 0 } } },
+		{ "CHORUS", SHARED, 3, { { CHORUS, "Mix", 0, 0 }, { CHORUS_SPEED, "Speed", 1, 0 }, { CHORUS_DEPTH, "Depth", 2, 0 } } },
+		{ "TREMOLO", SHARED, 3, { { TREMOLO, "Amount", 0, 0 }, { TREMOLO_SPEED, "Speed", 1, 0 }, { TREMOLO_WIDTH, "Stereo", 2, 0 } } },
+		{ "AUTO-PAN", SHARED, 5, { { PAN_SWEEP, "Depth", 0, 0 }, { PAN_SPEED, "Speed", 1, 0 }, { PAN_SPREAD, "I / II", 2, 0 }, { PAN_OWN, "Per note", 3, 0 }, { PRESS_PAN, "After", 4, 0 } } },
+		{ "RING MODULATOR", RING, 5, { { RING_MIX, "Mod", 0, 0 }, { RING_SPEED, "Speed", 1, 0 }, { RING_DEPTH, "Depth", 2, 0 }, { RING_ATTACK, "Attack", 3, 0 }, { RING_DECAY, "Decay", 4, 0 } } },
 	};
 	rows[3] = {
-		{ "PLAYING HARDER", TOUCH, 4, { { HIT_BEND, "Hit bend", 0, 0 }, { PRESS_SPEED, "LFO speed", 1, 0 }, { PRESS_VIBRATO, "Vibrato", 2, 0 }, { PRESS_WAH, "Wah", 3, 0 } } },
-		{ "VOICE DIFFERENCES", SOURCE, 6, { { VARY_PITCH, "Pitch", 0, 0 }, { VARY_WIDTH, "Width", 1, 0 }, { VARY_CUTOFF, "Cut-off", 2, 0 }, { VARY_RESO, "Reso", 3, 0 }, { VARY_TIMES, "Times", 4, 0 }, { VARY_TOUCH, "Touch", 5, 0 } } },
+		{ "TOUCH RESPONSE", TOUCH, 4, { { HIT_BEND, "Init Bend", 0, 0 }, { PRESS_SPEED, "Speed", 1, 0 }, { PRESS_VIBRATO, "VCO", 2, 0 }, { PRESS_WAH, "VCF", 3, 0 } } },
+		{ "VOICE VARIATION", SOURCE, 6, { { VARY_PITCH, "Pitch", 0, 0 }, { VARY_WIDTH, "PW", 1, 0 }, { VARY_CUTOFF, "Cutoff", 2, 0 }, { VARY_RESO, "Reso", 3, 0 }, { VARY_TIMES, "EG", 4, 0 }, { VARY_TOUCH, "Touch", 5, 0 } } },
 		{ "UNISON", SOURCE, 2, { { UNISON, "Voices", 0, 0 }, { UNISON_DETUNE, "Detune", 1, 0 } } },
-		{ "KEYBOARD", FILTER, 4, { { LOW_BRIGHT, "Low tone", 0, 0 }, { HIGH_BRIGHT, "High tone", 1, 0 }, { LOW_LOUD, "Low loud", 2, 0 }, { HIGH_LOUD, "High loud", 3, 0 } } },
-		{ "MORE", PULSE, 3, { { WAVE_CURVE, "Curve", 0, 0 }, { SUSTAIN_MODE, "Sustain", 1, 0 }, { PEDAL_WAH, "Pedal wah", 2, 0 } } },
-		{ "GLIDE", RING, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Slide", 1, 0 } } },
+		{ "KEYBOARD CONTROL", FILTER, 4, { { LOW_BRIGHT, "Bril Low", 0, 0 }, { HIGH_BRIGHT, "Bril High", 1, 0 }, { LOW_LOUD, "Lvl Low", 2, 0 }, { HIGH_LOUD, "Lvl High", 3, 0 } } },
+		{ "MORE", PULSE, 3, { { WAVE_CURVE, "Curve", 0, 0 }, { SUSTAIN_MODE, "Sustain", 1, 0 }, { PEDAL_WAH, "EXP Wah", 2, 0 } } },
+		{ "PORTAMENTO", RING, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Gliss", 1, 0 } } },
 	};
 	rows[4] = {
-		{ "ECHO", LOUD, 6, { { ECHO, "Amount", 0, 0 }, { ECHO_TIME, "Time", 1, 0 }, { ECHO_REPEATS, "Repeats", 2, 0 }, { ECHO_TONE, "Tone", 3, 0 }, { ECHO_WOBBLE, "Wobble", 4, 0 }, { ECHO_SIDES, "Sides", 5, 0 } } },
-		{ "REVERB", LOUD, 4, { { REVERB, "Amount", 0, 0 }, { REVERB_LENGTH, "Length", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Gap", 3, 0 } } },
+		{ "DELAY", LOUD, 6, { { ECHO, "Mix", 0, 0 }, { ECHO_TIME, "Time", 1, 0 }, { ECHO_REPEATS, "Feedback", 2, 0 }, { ECHO_TONE, "Tone", 3, 0 }, { ECHO_WOBBLE, "Wow", 4, 0 }, { ECHO_SIDES, "Ping-Pong", 5, 0 } } },
+		{ "REVERB", LOUD, 4, { { REVERB, "Mix", 0, 0 }, { REVERB_LENGTH, "Decay", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Pre-Dly", 3, 0 } } },
 		{ "ANALOG", SOURCE, 4, { { DRIVE, "Drive", 0, 0 }, { BASS, "Bass", 1, 0 }, { WARMTH, "Warmth", 2, 0 }, { DRIFT, "Drift", 3, 0 } } },
-		{ "MASTER", SHARED, 4, { { BRILLIANCE, "Bright", 0, 0 }, { RESONANCE, "Reso", 1, 0 }, { KEY_FOLLOW, "Follow", 2, 0 }, { SPREAD, "Spread", 3, 0 } } },
+		{ "MASTER", SHARED, 4, { { BRILLIANCE, "Brilliance", 0, 0 }, { RESONANCE, "Resonance", 1, 0 }, { KEY_FOLLOW, "KBD", 2, 0 }, { SPREAD, "Voice Det", 3, 0 } } },
 	};
 
 	Layout layout;

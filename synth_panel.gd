@@ -4,7 +4,8 @@ extends PanelContainer
 ## list of knobs. For now it shows layer 1 only (the sections in COLORS); ready-made sounds and Save / Load cover
 ## every knob.
 
-const COLORS := {"Source": Color("e8b060"), "Filter": Color("62c4b6"), "Sweep": Color("e07a86"), "Volume": Color("a898e0")}
+const COLORS := {"I VCO": Color("e8b060"), "I VCF": Color("62c4b6"), "I VCF EG": Color("e07a86"), "I VCA": Color("a898e0")}
+const LAYER_KNOBS := 19    # layer 1 is the first knobs on the list; a slider's place here is also its knob's number
 
 var synth: Object
 var save_path := "user://my_synth.json"
@@ -44,14 +45,12 @@ func _ready() -> void:
 	box.add_child(strip)
 	var row: HBoxContainer
 	var section := ""
-	for i in synth.get_param_count():
+	for i in LAYER_KNOBS:
 		var info: Dictionary = synth.get_param_info(i)
-		if not COLORS.has(info.section):
-			continue
 		if info.section != section:
 			section = info.section
 			row = _add_section(strip, section)
-		_sliders.append(_add_slider(row, i, info.name, COLORS[section]))
+		_sliders.append(_add_slider(row, i, info.name.trim_prefix(section.trim_suffix(" EG") + " "), COLORS[section]))
 	refresh()
 
 

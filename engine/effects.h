@@ -178,8 +178,12 @@ struct Reverb {
 		for (int i = 0; i < LINES; i++) {
 			line[i].write(mixed[i] * 0.35355339f + in[i % 2] * 0.5f);
 		}
-		const float wet_l = 0.6f * (out[0] - out[2] + out[4] - out[6]);
-		const float wet_r = 0.6f * (out[1] - out[3] + out[5] - out[7]);
+		// Left and right hear all eight, added with patterns that share nothing, and their difference is then
+		// turned up a little: that is what makes the room wider than the sound that went in.
+		const float a = 0.42f * (out[0] - out[1] + out[2] - out[3] + out[4] - out[5] + out[6] - out[7]);
+		const float b = 0.42f * (out[0] + out[1] - out[2] - out[3] + out[4] + out[5] - out[6] - out[7]);
+		const float middle = 0.5f * (a + b), side = 0.9f * (a - b);
+		const float wet_l = middle + side, wet_r = middle - side;
 		l = l * (1.0f - 0.3f * amount) + wet_l * amount;
 		r = r * (1.0f - 0.3f * amount) + wet_r * amount;
 	}

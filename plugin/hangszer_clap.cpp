@@ -361,7 +361,7 @@ const clap_plugin_state_t STATE = { state_save, state_load };
 // Pages of up to 8 knobs, which Bitwig shows on the device.
 using namespace synth;
 const int PAGE_COUNT = 18;
-const char *const PAGE_NAMES[PAGE_COUNT] = { "1 Source", "1 Filter", "1 Shape", "2 Source", "2 Filter", "2 Shape", "Motion + Chorus", "Touch", "Master", "Ring + Glide", "Voices", "Playing + LFO", "Tremolo + Pitch", "Waves + Keys", "Echo", "Reverb", "Analog", "Pan" };
+const char *const PAGE_NAMES[PAGE_COUNT] = { "I VCO", "I VCF", "I VCF EG + VCA", "II VCO", "II VCF", "II VCF EG + VCA", "Sub Osc + Chorus", "Touch Response", "Master", "Ring + Portamento", "Voice Variation", "Touch + LFO", "Tremolo + Feet", "VCO + Keyboard", "Delay", "Reverb", "Analog", "Pan" };
 const int PAGES[PAGE_COUNT][8] = {
 	{ SAW, SQUARE, PULSE_WIDTH, SINE, NOISE, PWM_SPEED, PWM_DEPTH, VOLUME },
 	{ HP_CUTOFF, HP_RESONANCE, LP_CUTOFF, LP_RESONANCE, SWEEP_START, SWEEP_PEAK, SWEEP_ATTACK, SWEEP_DECAY },
