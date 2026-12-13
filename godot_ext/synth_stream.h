@@ -17,9 +17,9 @@ class SynthStream : public godot::AudioStream {
 
 public:
 	struct Event {
-		enum Type { ON, OFF, MOVE } type;
+		enum Type { ON, OFF, MOVE, PRESSURE, BEND, WHEEL, SUSTAIN, EXPRESSION } type;
 		int id, note;
-		float velocity;
+		float value;    // velocity, or the amount for the playing controls
 	};
 
 	SynthStream();
@@ -28,6 +28,14 @@ public:
 	void note_on(int id, int midi_note, double velocity) { push({ Event::ON, id, midi_note, static_cast<float>(velocity) }); }
 	void note_off(int id) { push({ Event::OFF, id, 0, 0.0f }); }
 	void move_note(int id, int midi_note) { push({ Event::MOVE, id, midi_note, 0.0f }); }
+
+	// The playing controls. Set a note's pressure and bend after its note_on, which starts them at nothing.
+	// An id below 0 means the whole keyboard (pressure) or every sounding note (bend).
+	void set_pressure(int id, double amount) { push({ Event::PRESSURE, id, 0, static_cast<float>(amount) }); }
+	void set_note_bend(int id, double semitones) { push({ Event::BEND, id, 0, static_cast<float>(semitones) }); }
+	void set_pitch_wheel(double amount) { push({ Event::WHEEL, 0, 0, static_cast<float>(amount) }); }    // -1..1, times "Bend range"
+	void set_sustain(bool down) { push({ Event::SUSTAIN, 0, 0, down ? 1.0f : 0.0f }); }
+	void set_expression(double amount) { push({ Event::EXPRESSION, 0, 0, static_cast<float>(amount) }); }    // starts at 1
 
 	int get_param_count() const { return synth::PARAM_COUNT; }
 	godot::Dictionary get_param_info(int index) const;    // name, section

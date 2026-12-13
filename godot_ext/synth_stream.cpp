@@ -86,6 +86,11 @@ void SynthStream::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("note_on", "id", "midi_note", "velocity"), &SynthStream::note_on);
 	ClassDB::bind_method(D_METHOD("note_off", "id"), &SynthStream::note_off);
 	ClassDB::bind_method(D_METHOD("move_note", "id", "midi_note"), &SynthStream::move_note);
+	ClassDB::bind_method(D_METHOD("set_pressure", "id", "amount"), &SynthStream::set_pressure);
+	ClassDB::bind_method(D_METHOD("set_note_bend", "id", "semitones"), &SynthStream::set_note_bend);
+	ClassDB::bind_method(D_METHOD("set_pitch_wheel", "amount"), &SynthStream::set_pitch_wheel);
+	ClassDB::bind_method(D_METHOD("set_sustain", "down"), &SynthStream::set_sustain);
+	ClassDB::bind_method(D_METHOD("set_expression", "amount"), &SynthStream::set_expression);
 	ClassDB::bind_method(D_METHOD("get_param_count"), &SynthStream::get_param_count);
 	ClassDB::bind_method(D_METHOD("get_param_info", "index"), &SynthStream::get_param_info);
 	ClassDB::bind_method(D_METHOD("get_param_text", "index", "position"), &SynthStream::get_param_text);
@@ -109,13 +114,28 @@ int32_t SynthStreamPlayback::_mix(AudioFrame *buffer, float rate_scale, int32_t 
 	while (stream->pop(event)) {
 		switch (event.type) {
 			case SynthStream::Event::ON:
-				engine.note_on(event.id, event.note, event.velocity);
+				engine.note_on(event.id, event.note, event.value);
 				break;
 			case SynthStream::Event::OFF:
 				engine.note_off(event.id);
 				break;
 			case SynthStream::Event::MOVE:
 				engine.move_note(event.id, event.note);
+				break;
+			case SynthStream::Event::PRESSURE:
+				engine.set_pressure(event.id, event.value);
+				break;
+			case SynthStream::Event::BEND:
+				engine.set_tuning(event.id, event.value);
+				break;
+			case SynthStream::Event::WHEEL:
+				engine.set_wheel(event.value);
+				break;
+			case SynthStream::Event::SUSTAIN:
+				engine.set_sustain(event.value > 0.5f);
+				break;
+			case SynthStream::Event::EXPRESSION:
+				engine.set_expression(event.value);
 				break;
 		}
 	}

@@ -1,5 +1,7 @@
 # GT83: handoff
 
+**How the engine works and how an app uses it: `ENGINE.md`.** Keep it current when knobs or Godot calls change.
+
 Rewritten 2026-12-13 for a fresh session. Keep it current: change what is out of date instead of adding notes at the end.
 
 ## Read this first
@@ -28,7 +30,8 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 - **Two layers per note**, each: saw + square + noise, high-pass, low-pass (both resonant), then the sine joins (it skips the filters, as on the CS-80), a filter sweep, a volume envelope, and how hit speed and key pressure change brightness and loudness.
 - **Shared:** one LFO, stereo chorus, ring modulator with its own speed sweep, gliding (smooth or semitone steps), master brightness and resonance, filters following the keyboard, small per-note differences, pitch wheel range, master gain. 16 voices (about 4% of one core on the M5 Pro, 6% with every new feature on).
 - **Added 2026-12-13 (31 knobs, all off unless turned up, so the presets sound as before):** voice differences (each of the 16 voices keeps its own offsets; our own numbers); LFO shapes and one LFO per note; hit speed to pitch bend; pressure to LFO speed, vibrato and wah; tremolo (together or side to side); wave curve, triangle, 12/24 dB filters, layer 1 octave, a fifth up per layer; unison (takes voices: 4 means 4 notes); brightness and loudness towards the ends of the keyboard; Sustain II; expression pedal (CC 11) and pedal to wah. Simpler than it could be: the noise LFO shape is one noise for all notes.
-- **112 knobs.** 11 presets: Sweep brass (the starting one), Slow swell, Hollow lead, Wind, Gong, Pure sine, plus Strings, Brass, Flute, Electric piano and Organ, converted from the CS-80 manual's factory patch charts (2026-12-13; he has not heard them yet, and their Level was set by measurement so they do not distort). Both drop-downs read the one list. They do not move the master gain. None uses the new knobs yet.
+- **112 knobs.** 19 presets: Sweep brass (the starting one), Slow swell, Hollow lead, Wind, Gong, Pure sine, plus Strings, Brass, Flute, Electric piano and Organ, converted from the CS-80 manual's factory patch charts (2026-12-13; he has not heard them yet, and their Level was set by measurement so they do not distort). Both drop-downs read the one list. They do not move the master gain. None uses the new knobs yet.
+- **GT83's own sounds**, in `engine/presets_own.inc` (2026-12-13, designed on its knobs, he has not heard them): Copper horns, Night strings, Slow tide, Neon lead, Glass harp, Floor bass, Iron bells, Dust choir.
 - **Eight more presets on this Mac only**, in `engine/presets_local.inc` (git-ignored, so not on GitHub and not backed up by git). `presets.h` includes the file when it is there.
 - **Echo and reverb** (added 2026-12-13, `engine/effects.h`, off by default): echo with time, repeats, tone, wobble, side to side; reverb with length, tone, gap. In the engine so a sound carries them into any app. Godot also has its own effects, and Bitwig's can be used instead. A soft limit holds peaks under full scale only while one of them is on. The Godot demo has no sliders for them.
 - **Plug-in input:** notes, pitch wheel, sustain pedal, expression pedal (CC 11), channel and per-note pressure, per-note tuning and pressure from Bitwig's note expressions. The mod wheel does nothing (he maps it in Bitwig if wanted).
@@ -76,7 +79,7 @@ Yamaha's owner's manual is in `thirdparty/reference/cs80/` (copyrighted, never c
 - **Modes and chords are on the Godot side, above the engine.** Chords (2026-12-13): `music_state.gd` `degree_to_chord` takes every other note of the mode; in the demo, C switches single / 3 / 4 notes (synth only). He has not tried it by ear. Which chord follows which belongs to generated music, later. `music_state.gd` has the modes, and mode switching in the demo works with the C++ synth (checked 2026-12-13, held notes follow too). Only raw note numbers (a piano or MIDI keyboard, which the demo does not take) would still need moving into the mode. When a key is outside the mode it should still play, moved into the mode (his words: a silent key is bad UX).
 - **Music playing by itself: not to be started.** He has not thought out how it should work.
 - Still unknown: what "environment" means in the astronomy app (which values it would hand to the music).
-- `SynthStream` offers: note on / off / move with velocity, knobs, ready-made sounds. **Not yet:** pressure, pitch bend, sustain pedal, per-note tuning (the engine has them all).
+- `SynthStream` offers: note on / off / move with velocity, knobs, ready-made sounds. Since 2026-12-13 also per-note bend, pitch wheel, pressure, sustain and expression pedals (checked by measuring Godot's audio). He says the astronomy app (Universum) will use bend.
 - Notes sent from GDScript take effect at the start of the next audio block, so a rhythm driven from GDScript will be slightly uneven. Deal with that when the generator is designed.
 - One `SynthStream` is one sound. Several layers mean several players.
 - `synth.gdextension` has **only the Mac debug line**. The astronomy app is on his Windows PC, so it needs a Windows build (and release builds for export).
