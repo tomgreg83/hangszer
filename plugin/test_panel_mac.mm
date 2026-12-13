@@ -187,9 +187,9 @@ int main(int argc, char **argv) {
 		}
 
 		// The master gain: turn it down, then pick a ready-made sound.
-		drag(NSMakePoint(layout.controls.back().x + 33, layout.controls.back().y + 36), 0, 60);
+		drag(NSMakePoint(layout.controls.back().x + layout.controls.back().width / 2, layout.controls.back().y + 36), 0, 60);
 		const float quiet = knob_at(MASTER_GAIN);
-		expect("the master gain knob is the big one in the corner", layout.controls.back().id == MASTER_GAIN && layout.controls.back().big && quiet < to_position(MASTER_GAIN, 0), quiet);
+		expect("the master gain knob is the big one", layout.controls.back().id == MASTER_GAIN && layout.controls.back().big && quiet < to_position(MASTER_GAIN, 0), quiet);
 		for (NSView *part in view.subviews) {
 			if ([part isKindOfClass:[NSPopUpButton class]]) {
 				NSPopUpButton *menu = static_cast<NSPopUpButton *>(part);

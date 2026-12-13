@@ -6,12 +6,13 @@
 
 // Where everything sits on the plug-in's panel. Plain C++, so a Windows or Linux panel can use the same layout.
 // Two rows, one per layer, each split into sections of round knobs, two lines high. The sections with a graph have
-// it on the upper line. Three single-line rows hold the controls both layers share.
+// it on the upper line. Three single-line rows hold the controls both layers share, and the master column runs down
+// the right of the two layer rows.
 namespace panel {
 
 inline constexpr float MARGIN = 16, HEADER = 44, ROW_LABEL = 26, GAP = 12;
-inline constexpr float CELL_W = 52, CELL_H = 74, SECTION_TITLE = 20;
-inline constexpr float GRAPH_EXTRA = 32;    // added height, so the graphs have room to be dragged in
+inline constexpr float CELL_W = 54, CELL_H = 72, SECTION_TITLE = 20;
+inline constexpr float GRAPH_EXTRA = 0;    // height added to the layer rows for taller graphs
 inline constexpr float ROW = SECTION_TITLE + 2 * CELL_H + GRAPH_EXTRA + 16;
 inline constexpr float SHARED_ROW = SECTION_TITLE + CELL_H + 16;
 
@@ -46,41 +47,41 @@ inline Layout make_layout() {
 	using namespace synth;
 	struct Item { int id; const char *label; int column, line; };
 	struct Group { const char *title; int colour; int columns; std::vector<Item> items; GraphKind graph = NONE; int at = 0; };
-	const int SOURCE = 0xFFA21F, PULSE = 0xF2D313, FILTER = 0x14DDB0, SWEEP = 0xFF3F5E, LOUD = 0x9B78FF, TOUCH = 0x5BE03A, SHARED = 0x3BA5FF, RING = 0xFF4FCB;
+	// Three colours: what makes the sound, what shapes and moves it, and how loud it is and how it is played.
+	const int OCHRE = 0xC9A14F, MINT = 0x92D6B6, MARINE = 0x6CA9DC;
 	auto layer = [&](int at, int pwm_speed, int pwm_depth, int touch) {
 		return std::vector<Group>{
-			{ "VCO", SOURCE, 3, { { at + SAW, "Saw", 0, 0 }, { at + SQUARE, "Square", 1, 0 }, { at + SINE, "Sine", 2, 0 }, { at + NOISE, "Noise", 0, 1 }, { at + PULSE_WIDTH, "PW", 1, 1 }, { at ? TRIANGLE_2 : TRIANGLE, "Triangle", 2, 1 } } },
-			{ "PWM", PULSE, 1, { { pwm_speed, "Speed", 0, 0 }, { pwm_depth, "Depth", 0, 1 } } },
-			{ "VCF", FILTER, 3, { { at + HP_CUTOFF, "HPF", 0, 0 }, { at + HP_RESONANCE, "RES H", 1, 0 }, { at + LP_CUTOFF, "LPF", 0, 1 }, { at + LP_RESONANCE, "RES L", 1, 1 }, { at ? SLOPE_2 : SLOPE, "Slope", 2, 0 } } },
-			{ "VCF EG", SWEEP, 5, { { at + SWEEP_START, "IL", 0, 1 }, { at + SWEEP_PEAK, "AL", 1, 1 }, { at + SWEEP_ATTACK, "A", 2, 1 }, { at + SWEEP_DECAY, "D", 3, 1 }, { at + SWEEP_RELEASE, "R", 4, 1 } }, SWEEP_GRAPH, at },
-			{ "VCA", LOUD, 5, { { at + ATTACK, "A", 0, 1 }, { at + DECAY, "D", 1, 1 }, { at + SUSTAIN, "S", 2, 1 }, { at + RELEASE, "R", 3, 1 }, { at + VOLUME, "Level", 4, 1 } }, VOLUME_GRAPH, at },
-			{ "TOUCH", TOUCH, 2, { { touch + HIT_BRIGHT, "Init Bril", 0, 0 }, { touch + HIT_LOUD, "Init Lvl", 0, 1 }, { touch + PRESS_BRIGHT, "Aft Bril", 1, 0 }, { touch + PRESS_LOUD, "Aft Lvl", 1, 1 } } },
+			{ "VCO", OCHRE, 3, { { at + SAW, "Saw", 0, 0 }, { at + SQUARE, "Square", 1, 0 }, { at + SINE, "Sine", 2, 0 }, { at + NOISE, "Noise", 0, 1 }, { at + PULSE_WIDTH, "PW", 1, 1 }, { at ? TRIANGLE_2 : TRIANGLE, "Triangle", 2, 1 } } },
+			{ "PWM", OCHRE, 1, { { pwm_speed, "Speed", 0, 0 }, { pwm_depth, "Depth", 0, 1 } } },
+			{ "VCF", MINT, 3, { { at + HP_CUTOFF, "HPF", 0, 0 }, { at + HP_RESONANCE, "RES H", 1, 0 }, { at + LP_CUTOFF, "LPF", 0, 1 }, { at + LP_RESONANCE, "RES L", 1, 1 }, { at ? SLOPE_2 : SLOPE, "Slope", 2, 0 } } },
+			{ "VCF EG", MINT, 5, { { at + SWEEP_START, "IL", 0, 1 }, { at + SWEEP_PEAK, "AL", 1, 1 }, { at + SWEEP_ATTACK, "A", 2, 1 }, { at + SWEEP_DECAY, "D", 3, 1 }, { at + SWEEP_RELEASE, "R", 4, 1 } }, SWEEP_GRAPH, at },
+			{ "VCA", MARINE, 5, { { at + ATTACK, "A", 0, 1 }, { at + DECAY, "D", 1, 1 }, { at + SUSTAIN, "S", 2, 1 }, { at + RELEASE, "R", 3, 1 }, { at + VOLUME, "Level", 4, 1 } }, VOLUME_GRAPH, at },
+			{ "TOUCH", MARINE, 2, { { touch + HIT_BRIGHT, "Init Bril", 0, 0 }, { touch + HIT_LOUD, "Init Lvl", 0, 1 }, { touch + PRESS_BRIGHT, "Aft Bril", 1, 0 }, { touch + PRESS_LOUD, "Aft Lvl", 1, 1 } } },
 		};
 	};
 	std::vector<Group> rows[5] = { layer(0, PWM_SPEED, PWM_DEPTH, 0), layer(LAYER_SIZE, PWM_SPEED_2, PWM_DEPTH_2, TOUCH_SIZE), {}, {}, {} };
-	rows[0].push_back({ "FEET", SHARED, 2, { { BEND_RANGE, "Bend", 0, 0 }, { OCTAVE_1, "Feet", 1, 0 }, { FIFTH, "Fifth", 1, 1 } } });
-	rows[1].push_back({ "FEET", SHARED, 2, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Feet", 1, 0 }, { FIFTH_2, "Fifth", 1, 1 } } });
+	rows[0].push_back({ "FEET", MARINE, 2, { { BEND_RANGE, "Bend", 0, 0 }, { OCTAVE_1, "Feet", 1, 0 }, { FIFTH, "Fifth", 1, 1 } } });
+	rows[1].push_back({ "FEET", MARINE, 2, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Feet", 1, 0 }, { FIFTH_2, "Fifth", 1, 1 } } });
 	rows[2] = {
-		{ "SUB OSC (LFO)", SHARED, 6, { { LFO_SPEED, "Speed", 0, 0 }, { LFO_PITCH, "VCO", 1, 0 }, { LFO_FILTER, "VCF", 2, 0 }, { LFO_VOLUME, "VCA", 3, 0 }, { LFO_SHAPE, "Function", 4, 0 }, { LFO_OWN, "Per note", 5, 0 } } },
-		{ "CHORUS", SHARED, 3, { { CHORUS, "Mix", 0, 0 }, { CHORUS_SPEED, "Speed", 1, 0 }, { CHORUS_DEPTH, "Depth", 2, 0 } } },
-		{ "TREMOLO", SHARED, 3, { { TREMOLO, "Amount", 0, 0 }, { TREMOLO_SPEED, "Speed", 1, 0 }, { TREMOLO_WIDTH, "Stereo", 2, 0 } } },
-		{ "AUTO-PAN", SHARED, 5, { { PAN_SWEEP, "Depth", 0, 0 }, { PAN_SPEED, "Speed", 1, 0 }, { PAN_SPREAD, "I / II", 2, 0 }, { PAN_OWN, "Per note", 3, 0 }, { PRESS_PAN, "After", 4, 0 } } },
-		{ "RING MODULATOR", RING, 5, { { RING_MIX, "Mod", 0, 0 }, { RING_SPEED, "Speed", 1, 0 }, { RING_DEPTH, "Depth", 2, 0 }, { RING_ATTACK, "Attack", 3, 0 }, { RING_DECAY, "Decay", 4, 0 } } },
+		{ "SUB OSC (LFO)", MINT, 6, { { LFO_SPEED, "Speed", 0, 0 }, { LFO_PITCH, "VCO", 1, 0 }, { LFO_FILTER, "VCF", 2, 0 }, { LFO_VOLUME, "VCA", 3, 0 }, { LFO_SHAPE, "Function", 4, 0 }, { LFO_OWN, "Per note", 5, 0 } } },
+		{ "CHORUS", MINT, 3, { { CHORUS, "Mix", 0, 0 }, { CHORUS_SPEED, "Speed", 1, 0 }, { CHORUS_DEPTH, "Depth", 2, 0 } } },
+		{ "TREMOLO", MINT, 3, { { TREMOLO, "Amount", 0, 0 }, { TREMOLO_SPEED, "Speed", 1, 0 }, { TREMOLO_WIDTH, "Stereo", 2, 0 } } },
+		{ "AUTO-PAN", MINT, 5, { { PAN_SWEEP, "Depth", 0, 0 }, { PAN_SPEED, "Speed", 1, 0 }, { PAN_SPREAD, "I / II", 2, 0 }, { PAN_OWN, "Per note", 3, 0 }, { PRESS_PAN, "After", 4, 0 } } },
+		{ "RING MODULATOR", MINT, 5, { { RING_MIX, "Mod", 0, 0 }, { RING_SPEED, "Speed", 1, 0 }, { RING_DEPTH, "Depth", 2, 0 }, { RING_ATTACK, "Attack", 3, 0 }, { RING_DECAY, "Decay", 4, 0 } } },
 	};
 	rows[3] = {
-		{ "TOUCH RESPONSE", TOUCH, 4, { { HIT_BEND, "Init Bend", 0, 0 }, { PRESS_SPEED, "Speed", 1, 0 }, { PRESS_VIBRATO, "VCO", 2, 0 }, { PRESS_WAH, "VCF", 3, 0 } } },
-		{ "VOICE VARIATION", SOURCE, 6, { { VARY_PITCH, "Pitch", 0, 0 }, { VARY_WIDTH, "PW", 1, 0 }, { VARY_CUTOFF, "Cutoff", 2, 0 }, { VARY_RESO, "Reso", 3, 0 }, { VARY_TIMES, "EG", 4, 0 }, { VARY_TOUCH, "Touch", 5, 0 } } },
-		{ "UNISON", SOURCE, 2, { { UNISON, "Voices", 0, 0 }, { UNISON_DETUNE, "Detune", 1, 0 } } },
-		{ "KEYBOARD CONTROL", FILTER, 4, { { LOW_BRIGHT, "Bril Low", 0, 0 }, { HIGH_BRIGHT, "Bril High", 1, 0 }, { LOW_LOUD, "Lvl Low", 2, 0 }, { HIGH_LOUD, "Lvl High", 3, 0 } } },
-		{ "ARPEGGIATOR", PULSE, 4, { { ARP_MODE, "Mode", 0, 0 }, { ARP_RATE, "Rate", 1, 0 }, { ARP_OCTAVES, "Octaves", 2, 0 }, { ARP_GATE, "Gate", 3, 0 } } },
-		{ "PORTAMENTO", RING, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Gliss", 1, 0 } } },
+		{ "TOUCH RESPONSE", MARINE, 4, { { HIT_BEND, "Init Bend", 0, 0 }, { PRESS_SPEED, "Speed", 1, 0 }, { PRESS_VIBRATO, "VCO", 2, 0 }, { PRESS_WAH, "VCF", 3, 0 } } },
+		{ "KEYBOARD CONTROL", MARINE, 4, { { LOW_BRIGHT, "Bril Low", 0, 0 }, { HIGH_BRIGHT, "Bril High", 1, 0 }, { LOW_LOUD, "Lvl Low", 2, 0 }, { HIGH_LOUD, "Lvl High", 3, 0 } } },
+		{ "PORTAMENTO", MARINE, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Gliss", 1, 0 } } },
+		{ "ARPEGGIATOR", MARINE, 4, { { ARP_MODE, "Mode", 0, 0 }, { ARP_RATE, "Rate", 1, 0 }, { ARP_OCTAVES, "Octaves", 2, 0 }, { ARP_GATE, "Gate", 3, 0 } } },
+		{ "PEDALS", MARINE, 2, { { SUSTAIN_MODE, "Sustain", 0, 0 }, { PEDAL_WAH, "EXP Wah", 1, 0 } } },
 	};
 	rows[4] = {
-		{ "DELAY", LOUD, 6, { { ECHO, "Mix", 0, 0 }, { ECHO_TIME, "Time", 1, 0 }, { ECHO_REPEATS, "Feedback", 2, 0 }, { ECHO_TONE, "Tone", 3, 0 }, { ECHO_WOBBLE, "Wow", 4, 0 }, { ECHO_SIDES, "Ping-Pong", 5, 0 } } },
-		{ "REVERB", LOUD, 4, { { REVERB, "Mix", 0, 0 }, { REVERB_LENGTH, "Decay", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Pre-Dly", 3, 0 } } },
-		{ "ANALOG", SOURCE, 5, { { DRIVE, "Drive", 0, 0 }, { BASS, "Bass", 1, 0 }, { WARMTH, "Warmth", 2, 0 }, { DRIFT, "Drift", 3, 0 }, { WAVE_CURVE, "Curve", 4, 0 } } },
-		{ "PEDALS", PULSE, 2, { { SUSTAIN_MODE, "Sustain", 0, 0 }, { PEDAL_WAH, "EXP Wah", 1, 0 } } },
-		{ "MASTER", SHARED, 4, { { BRILLIANCE, "Brilliance", 0, 0 }, { RESONANCE, "Resonance", 1, 0 }, { KEY_FOLLOW, "KBD", 2, 0 }, { SPREAD, "Voice Det", 3, 0 } } },
+		{ "VOICE VARIATION", OCHRE, 6, { { VARY_PITCH, "Pitch", 0, 0 }, { VARY_WIDTH, "PW", 1, 0 }, { VARY_CUTOFF, "Cutoff", 2, 0 }, { VARY_RESO, "Reso", 3, 0 }, { VARY_TIMES, "EG", 4, 0 }, { VARY_TOUCH, "Touch", 5, 0 } } },
+		{ "UNISON", OCHRE, 2, { { UNISON, "Voices", 0, 0 }, { UNISON_DETUNE, "Detune", 1, 0 } } },
+		{ "ANALOG", OCHRE, 5, { { DRIVE, "Drive", 0, 0 }, { BASS, "Bass", 1, 0 }, { WARMTH, "Warmth", 2, 0 }, { DRIFT, "Drift", 3, 0 }, { WAVE_CURVE, "Curve", 4, 0 } } },
+		{ "DELAY", MINT, 6, { { ECHO, "Mix", 0, 0 }, { ECHO_TIME, "Time", 1, 0 }, { ECHO_REPEATS, "Feedback", 2, 0 }, { ECHO_TONE, "Tone", 3, 0 }, { ECHO_WOBBLE, "Wow", 4, 0 }, { ECHO_SIDES, "Ping-Pong", 5, 0 } } },
+		{ "REVERB", MINT, 4, { { REVERB, "Mix", 0, 0 }, { REVERB_LENGTH, "Decay", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Pre-Dly", 3, 0 } } },
 	};
 
 	Layout layout;
@@ -98,19 +99,18 @@ inline Layout make_layout() {
 			x += width + GAP;
 		}
 		ends[r] = x;
-		const float needs = x - GAP + MARGIN + (r == 4 ? 150 + GAP : 0);    // the last row also holds the master gain
-		if (needs > layout.width) {
-			layout.width = needs;
+		if (x - GAP + MARGIN > layout.width) {
+			layout.width = x - GAP + MARGIN;
 		}
 	}
+	const float column = 2 * CELL_W, column_x = ends[0];
+	layout.width = std::fmax(layout.width, column_x + column + MARGIN);
 	layout.height = HEADER + 2 * ROW + 3 * SHARED_ROW;
-	// The plates of each shared row widen to fill it, their knobs staying in the middle. The master gain keeps the
-	// bottom right corner.
-	const float out_width = 150;    // as counted above
+	// The plates of each shared row widen to fill it, their knobs staying in the middle.
 	int first = static_cast<int>(rows[0].size() + rows[1].size());
 	for (int r = 2; r < 5; r++) {
 		const int count = static_cast<int>(rows[r].size());
-		const float extra = (layout.width - MARGIN - (ends[r] - GAP) - (r == 4 ? out_width + GAP : 0)) / count;
+		const float extra = (layout.width - MARGIN - (ends[r] - GAP)) / count;
 		for (int k = 0; k < count; k++) {
 			layout.sections[first + k].x += k * extra;
 			layout.sections[first + k].width += extra;
@@ -123,14 +123,19 @@ inline Layout make_layout() {
 		}
 		first += count;
 	}
-	const float out_x = layout.width - MARGIN - out_width;
-	const float out_y = HEADER + 2 * ROW + 2 * SHARED_ROW;
+	// The master column: the gain beside layer I, what else touches the whole sound beside layer II.
 	const int section = static_cast<int>(layout.sections.size());
-	layout.sections.push_back({ "OUTPUT", 0xE6E9EF, out_x, out_y, out_width, NONE, 0, CELL_H });
-	Control master = { MASTER_GAIN, "Gain", out_x, out_y + SECTION_TITLE, section };
-	master.width = out_width;
+	layout.sections.push_back({ "MASTER", MARINE, column_x, HEADER, column, NONE, 0, ROW + 2 * CELL_H + GRAPH_EXTRA });
+	const float lower = HEADER + ROW + SECTION_TITLE;
+	layout.controls.push_back({ BRILLIANCE, "Brilliance", column_x, lower, section });
+	layout.controls.push_back({ RESONANCE, "Resonance", column_x + CELL_W, lower, section });
+	layout.controls.push_back({ KEY_FOLLOW, "KBD", column_x, lower + CELL_H + GRAPH_EXTRA, section });
+	layout.controls.push_back({ SPREAD, "Voice Det", column_x + CELL_W, lower + CELL_H + GRAPH_EXTRA, section });
+	Control master = { MASTER_GAIN, "Gain", column_x, HEADER + SECTION_TITLE + 20, section };
+	master.width = column;
+	master.height = 100;
 	master.big = true;
-	layout.controls.push_back(master);
+	layout.controls.push_back(master);    // last, so that it is easy to find
 	for (Control &control : layout.controls) {
 		for (int id : { LP_CUTOFF, HP_CUTOFF, VOLUME }) {
 			control.bright = control.bright || control.id == id || control.id == LAYER_SIZE + id;

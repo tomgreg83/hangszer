@@ -7,6 +7,8 @@ FLAGS="-std=c++17 -O2 -Wall -arch arm64 -I thirdparty/clap/include"
 BUNDLE="bin/HangszerSynth.clap"
 mkdir -p "$BUNDLE/Contents/MacOS"
 cp plugin/Info.plist "$BUNDLE/Contents/Info.plist"
+mkdir -p "$BUNDLE/Contents/Resources"
+cp plugin/fonts/Michroma-Regular.ttf plugin/fonts/OFL.txt "$BUNDLE/Contents/Resources/"
 clang++ $FLAGS -fobjc-arc -bundle -fvisibility=hidden plugin/hangszer_clap.cpp plugin/panel_mac.mm -framework Cocoa -o "$BUNDLE/Contents/MacOS/HangszerSynth"
 codesign --force --sign - "$BUNDLE"
 clang++ $FLAGS plugin/test_plugin.cpp -o bin/test_plugin

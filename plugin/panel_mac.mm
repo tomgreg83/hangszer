@@ -35,6 +35,7 @@ using panel_art::colour;
 		owner = who;
 		layout = made;
 		dragged[0] = dragged[1] = -1;
+		panel_art::load_face([NSBundle bundleForClass:self.class]);
 		const panel_art::Art art = panel_art::paint(layout);
 		backdrop = art.backdrop;
 		thumb = art.thumb;
@@ -44,6 +45,8 @@ using panel_art::colour;
 			[sounds addItemWithTitle:@(preset.name)];
 		}
 		sounds.bordered = NO;    // the button itself is painted on the backdrop
+		sounds.font = panel_art::face(9);
+		sounds.menu.font = panel_art::face(10);
 		sounds.target = self;
 		sounds.action = @selector(choose:);
 		[self showPreset];
@@ -103,9 +106,9 @@ using panel_art::colour;
 	char words[32];
 	synth::to_text(control.id, position, words, sizeof(words));
 	if (control.big) {
-		panel_art::text(@(words), control.x + 63, control.y + 37, control.width - 66, 10, NSFontWeightMedium, colour(0xC3C9D4));
+		panel_art::text(@(words), control.x, control.y + 86, control.width, 9, false, colour(0xC3C9D4));
 	} else {
-		panel_art::text(@(words), control.x - 3, control.y + 56, panel::CELL_W + 6, 8.5, NSFontWeightMedium, colour(0xB6BCC8));
+		panel_art::text(@(words), control.x - 2, control.y + 57, panel::CELL_W + 4, 8, false, colour(0xCBD1DC));
 	}
 	if (synth::is_switch(control.id)) {    // a two-way switch, clicked rather than turned
 		const bool on = position > 0.5f;

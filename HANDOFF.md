@@ -43,7 +43,9 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
   - 19 in the project: 11 in `engine/presets.h` (five of them converted from the CS-80 manual's patch charts) and 8 designed on GT83's knobs in `engine/presets_own.inc` (Copper horns, Night strings, Slow tide, Neon lead, Glass harp, Floor bass, Iron bells, Dust choir).
   - **8 more on this Mac only**, in `engine/presets_local.inc`: git-ignored, so **never push it**, and git does not back it up. `presets.h` includes it when it is there.
 - **Plug-in:** input from notes, pitch wheel, sustain and expression pedals, channel and per-note pressure, and Bitwig's note expressions. The mod wheel does nothing (he maps it in Bitwig). Its "Presets" menu shows the preset last picked and is saved with the project.
-- **Panel** (Mac only), 1250 x 806: a row per layer and three shared rows. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing), saturated section colours, master gain bottom right. Drag up/down, Shift for fine, double-click resets. Title: Microgramma Extd D Bold as outlines, so no font file is shipped.
+- **Panel** (Mac only), 1384 x 728: a row per layer, a master column beside them, and three shared rows. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing). Drag up/down, Shift for fine, double-click resets.
+  - His design calls (2026-12-13): **three colours only**, muted ochre (makes the sound), mint (shapes and moves it), marine blue (loudness and playing); no pink. **One typeface everywhere**: Michroma, bundled (`plugin/fonts/`, SIL Open Font License, licence copied into the plug-in). Short graphs.
+  - Title: Microgramma Extd D Bold as outlines, so no font file is shipped for it.
 - **Godot:** `SynthStream` has notes, knobs, presets, per-note bend, pitch wheel, pressure, and the sustain and expression pedals. The playing controls were checked once by recording Godot's audio; no test in the project covers them. The demo's sliders show **layer 1 only**.
 
 ## Files

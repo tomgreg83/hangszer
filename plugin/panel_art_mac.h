@@ -2,6 +2,7 @@
 // Everything that never moves is painted once into one picture, the "backdrop". Light comes from the top left.
 #pragma once
 #import <Cocoa/Cocoa.h>
+#import <CoreText/CoreText.h>
 
 #include <algorithm>
 #include <cmath>
@@ -21,19 +22,40 @@ inline NSColor *colour(int rgb, CGFloat alpha = 1.0) {
 	return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:alpha];
 }
 
-inline void text(NSString *words, CGFloat x, CGFloat y, CGFloat width, CGFloat size, NSFontWeight weight, NSColor *ink) {
+// The panel's typeface, Michroma, travels inside the plug-in (its licence is beside it), so every computer has it.
+inline void load_face(NSBundle *bundle) {
+	NSURL *file = [bundle URLForResource:@"Michroma-Regular" withExtension:@"ttf"];
+	if (file) {
+		CTFontManagerRegisterFontsForURL((__bridge CFURLRef)file, kCTFontManagerScopeProcess, nullptr);    // fails harmlessly the second time
+	}
+}
+
+inline NSFont *face(CGFloat size) {
+	NSFont *font = [NSFont fontWithName:@"Michroma-Regular" size:size];
+	return font ? font : [NSFont systemFontOfSize:size];
+}
+
+// One centred line. Words too wide for their place are set a little smaller. Michroma has one weight: `bold` thickens it.
+inline void text(NSString *words, CGFloat x, CGFloat y, CGFloat width, CGFloat size, bool bold, NSColor *ink) {
 	NSMutableParagraphStyle *centred = [[NSMutableParagraphStyle alloc] init];
 	centred.alignment = NSTextAlignmentCenter;
-	NSMutableDictionary *how = [@{ NSFontAttributeName : [NSFont systemFontOfSize:size weight:weight], NSParagraphStyleAttributeName : centred } mutableCopy];
-	how[NSForegroundColorAttributeName] = colour(0x000000, 0.7);    // a dark edge below, as if printed on metal
-	[words drawInRect:NSMakeRect(x, y + 1, width, size + 6) withAttributes:how];
-	how[NSForegroundColorAttributeName] = ink;
-	[words drawInRect:NSMakeRect(x, y, width, size + 6) withAttributes:how];
+	const CGFloat wanted = [words sizeWithAttributes:@{ NSFontAttributeName : face(size) }].width;
+	if (wanted > width - 1) {
+		size *= (width - 1) / wanted;
+	}
+	NSMutableDictionary *how = [@{ NSFontAttributeName : face(size), NSParagraphStyleAttributeName : centred } mutableCopy];
+	if (bold) {
+		how[NSStrokeWidthAttributeName] = @-7;    // a percentage of the size; below zero: filled as well as outlined
+	}
+	how[NSForegroundColorAttributeName] = how[NSStrokeColorAttributeName] = colour(0x000000, 0.7);    // a dark edge below, as if printed on metal
+	[words drawInRect:NSMakeRect(x, y + 1, width, size + 7) withAttributes:how];
+	how[NSForegroundColorAttributeName] = how[NSStrokeColorAttributeName] = ink;
+	[words drawInRect:NSMakeRect(x, y, width, size + 7) withAttributes:how];
 }
 
 // Where a control's knob is centred.
 inline NSPoint centre_of(const panel::Control &control) {
-	return control.big ? NSMakePoint(control.x + 33, control.y + 36) : NSMakePoint(control.x + panel::CELL_W / 2, control.y + 22);
+	return control.big ? NSMakePoint(control.x + control.width / 2, control.y + 36) : NSMakePoint(control.x + panel::CELL_W / 2, control.y + 22);
 }
 
 // Makes a picture from a rule for each pixel. `paint(x, y, rgba)` fills in 0..1 values, colour already times alpha.
@@ -204,13 +226,13 @@ inline Art paint(const panel::Layout &layout) {
 	draw(brushed, all, 0.12);
 	title(MARGIN + ROW_LABEL, 13, 18);    // lined up with the left edge of the first plates
 	for (int r = 0; r < 2; r++) {
-		text(r == 0 ? @"I" : @"II", MARGIN - 5, HEADER + r * ROW + SECTION_TITLE + CELL_H + GRAPH_EXTRA / 2 - 14, 24, 22, NSFontWeightHeavy, colour(0xC4C8D1));
+		text(r == 0 ? @"I" : @"II", MARGIN - 5, HEADER + r * ROW + SECTION_TITLE + CELL_H + GRAPH_EXTRA / 2 - 14, 24, 20, true, colour(0xC4C8D1));
 	}
-	text(@"I+II", MARGIN - 7, HEADER + 2 * ROW + SHARED_ROW + SECTION_TITLE + 22, 30, 11, NSFontWeightHeavy, colour(0xC4C8D1));
+	text(@"I+II", MARGIN - 9, HEADER + 2 * ROW + SHARED_ROW + SECTION_TITLE + 22, 34, 9.5, true, colour(0xC4C8D1));
 
 	// The raised button the preset menu sits on, and its label. (The view puts the menu itself on top.)
 	const NSRect button = NSMakeRect(layout.width - MARGIN - 180, 9, 180, 26);
-	text(@"PRESETS", button.origin.x - 72, 15, 66, 11, NSFontWeightHeavy, colour(0xC4C8D1));
+	text(@"PRESETS", button.origin.x - 84, 16, 78, 9, true, colour(0xC4C8D1));
 	NSBezierPath *cap = [NSBezierPath bezierPathWithRoundedRect:button xRadius:3 yRadius:3];
 	[NSGraphicsContext saveGraphicsState];
 	cast_shadow(2, 4, 0.65);
@@ -240,7 +262,7 @@ inline Art paint(const panel::Layout &layout) {
 		[NSGraphicsContext restoreGraphicsState];
 		bevel(plate, true);
 
-		text(@(section.title), section.x, section.y - 1, section.width, 10, NSFontWeightBold, colour(section.colour));
+		text(@(section.title), section.x, section.y, section.width, 8.5, true, colour(section.colour));
 		[colour(section.colour) setFill];    // the printed stripe under the name
 		NSRectFill(NSMakeRect(section.x + 7, section.y + 14, section.width - 14, 1.5));
 
@@ -273,9 +295,9 @@ inline Art paint(const panel::Layout &layout) {
 			draw(control.big ? master : control.bright ? bright : dark, seat);
 		}
 		if (control.big) {
-			text(@(control.label), control.x + 63, control.y + 19, control.width - 66, 12, NSFontWeightBold, colour(0xF2F3F5));
+			text(@(control.label), control.x, control.y + 70, control.width, 10, true, colour(0xF2F3F5));
 		} else {
-			text(@(control.label), control.x - 3, control.y + 43, CELL_W + 6, 9.5, NSFontWeightSemibold, colour(0xF0F1F4));
+			text(@(control.label), control.x - 2, control.y + 44, CELL_W + 4, 7.7, false, colour(0xF0F1F4));
 		}
 	}
 
