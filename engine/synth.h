@@ -112,8 +112,12 @@ public:
 					v.layer[l].wobble = random(v) * 0.5f + 0.5f;
 					v.layer[l].off_pitch = random(v);    // no two notes are built quite alike
 					v.layer[l].off_cut = random(v);
+					v.layer[l].drift_slow = 0.5f * scatter(slot, l, DRIFT_SLOW);
+					v.layer[l].drift_fast = 0.5f * scatter(slot, l, DRIFT_FAST);
+					v.layer[l].drift = 0.7f * std::sin(v.layer[l].drift_slow * TURN) + 0.3f * std::sin(v.layer[l].drift_fast * TURN);
 				}
 				v.lfo_phase = value[LFO_OWN] > 0.5f ? 0.5f + 0.5f * scatter(slot, 0, LFO_START) : lfo_phase;
+				v.pan_phase = 0.5f + 0.5f * scatter(slot, 1, LFO_START);
 			}
 			v.active = true;
 			v.released = false;
@@ -220,13 +224,16 @@ public:
 
 	void reset() {
 		voices = {};
-		delay = {};
+		delay[0] = {};
+		delay[1] = {};
 		echo.clear();
 		reverb.clear();
 		sustain = false;
 		shared_pressure = wheel = wheel_to = 0.0f;
 		expression = expression_to = 1.0f;
 		trem_phase = lfo_phase = 0.0f;
+		tone[0] = tone[1] = Tone();
+		loudest = swell = copy[0] = copy[1] = pan_phase = 0.0f;
 		played = ring_rising = false;
 		ring_level = ring_phase = 0.0f;
 	}
@@ -246,10 +253,11 @@ public:
 		lfo = wave(lfo_phase);
 		expression += (expression_to - expression) * finger_smoothing;
 		wheel += (wheel_to - wheel) * finger_smoothing;
-		float sum = 0.0f;
+		advance(pan_phase, value[PAN_SPEED]);
+		float both[2] = { 0.0f, 0.0f };
 		for (Voice &v : voices) {
 			if (v.active) {
-				sum += render(v);
+				render(v, both);
 			}
 		}
 		clock++;
@@ -265,10 +273,14 @@ public:
 		}
 		if (value[RING_MIX] > 0.0f) {
 			advance(ring_phase, std::fmin(value[RING_SPEED] * std::exp2(ring_level * value[RING_DEPTH]), 0.45f * sample_rate));
-			sum *= 1.0f - value[RING_MIX] + value[RING_MIX] * std::sin(ring_phase * TURN);
+			const float rung = 1.0f - value[RING_MIX] + value[RING_MIX] * std::sin(ring_phase * TURN);
+			both[0] *= rung;
+			both[1] *= rung;
 		}
-		const float dry = std::tanh(sum * 0.4f);    // many loud notes round off softly instead of clipping
-		chorus(dry, left, right);
+		both[0] *= 0.3f;
+		both[1] *= 0.3f;
+		shape(both);
+		chorus(both, left, right);
 		if (value[TREMOLO] > 0.0f) {
 			advance(trem_phase, value[TREMOLO_SPEED]);
 			const float swing = std::sin(trem_phase * TURN);
@@ -280,8 +292,12 @@ public:
 		echo.next(left, right, value[ECHO], value[ECHO_TIME], value[ECHO_REPEATS], value[ECHO_TONE], value[ECHO_WOBBLE], value[ECHO_SIDES]);
 		reverb.next(left, right, value[REVERB], value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
 		if (value[ECHO] > 0.0f || value[REVERB] > 0.0f) {
-			left = held_back(left);
-			right = held_back(right);
+			// Echo and reverb add up: turned down when that gets too loud, rather than clipped.
+			swell = std::fmax(std::fmax(std::fabs(left), std::fabs(right)), swell * let_go);
+			if (swell > 0.95f) {
+				left *= 0.95f / swell;
+				right *= 0.95f / swell;
+			}
 		}
 		left *= gain;
 		right *= gain;
@@ -294,7 +310,7 @@ private:
 	static constexpr float TURN = 6.2831853f;
 	enum Stage { ATTACKING, DECAYING, RELEASING, DONE };
 	// What each voice has of its own, always the same for that voice. The first FIXED are per layer.
-	enum Own { TUNE, WIDTH, LOW_CUT, HIGH_CUT, LOW_RESO, HIGH_RESO, TIMES, FIXED, LFO_START, LFO_RATE, TOUCH_AMOUNT };
+	enum Own { TUNE, WIDTH, LOW_CUT, HIGH_CUT, LOW_RESO, HIGH_RESO, TIMES, FIXED, LFO_START, LFO_RATE, TOUCH_AMOUNT, DRIFT_SLOW, DRIFT_FAST };
 
 	struct Layer {
 		bool sweep_rising = false;
@@ -303,6 +319,7 @@ private:
 		Stage stage = ATTACKING;
 		float fixed[FIXED] = {};    // -1..1, see Own
 		float pace = 1.0f;    // how fast this voice's envelopes run
+		float drift_slow = 0.0f, drift_fast = 0.0f, drift = 0.0f;
 		Filter high, low, high2, low2;
 	};
 
@@ -322,7 +339,7 @@ private:
 		int part = 0;    // which of the key's unison voices
 		float apart = 0.0f, level = 1.0f;    // unison: its detune in octaves, and its share of the loudness
 		float swoop = 0.0f;    // octaves still to slide up after a hard hit
-		float lfo_phase = 0.0f, lfo_rate = 1.0f, touch = 1.0f;
+		float lfo_phase = 0.0f, lfo_rate = 1.0f, touch = 1.0f, pan_phase = 0.0f;
 		Layer layer[LAYERS];
 	};
 
@@ -338,6 +355,14 @@ private:
 	float latest_to = 0.0f, chord_from = 0.0f;
 	uint64_t clock = 0, chord_at = 0;
 	float gain = 1.0f;
+	struct Tone {
+		float offset = 0.0f, bass = 0.0f, lows = 0.0f, highs = 0.0f;
+	};
+	Tone tone[2];
+	float loudest = 0.0f, swell = 0.0f, copy[2] = {}, pan_phase = 0.0f;
+	float bass_step = 0.0f, bass_gain = 0.0f;
+	float drive_push = 0.2f, drive_lean = 0.0f, drive_rest = 0.0f, drive_scale = 1.0f;
+	float offset_step = 0.0f, lows_step = 0.0f, highs_step = 0.0f, copy_step = 0.0f, let_go = 0.0f;
 	bool ring_rising = false;
 	float ring_level = 0.0f, ring_phase = 0.0f, ring_fall_step = 0.0f;
 	float decay_step[LAYERS] = {}, release_step[LAYERS] = {}, settle_step[LAYERS] = {}, fall_step[LAYERS] = {};
@@ -346,7 +371,7 @@ private:
 	float swoop_keep = 0.0f, cut_step = 0.0f;
 	uint32_t hiss_state = 0x2545f491u;
 	float pwm_phase[LAYERS] = {};
-	std::array<float, DELAY> delay{};
+	std::array<float, DELAY> delay[2] = {};
 	int delay_at = 0;
 	Echo echo;
 	Reverb reverb;
@@ -364,6 +389,17 @@ private:
 		auto step = [&](float seconds) { return 1.0f - std::exp(-4.6f / (seconds * sample_rate)); };
 		ring_fall_step = step(value[RING_DECAY]);
 		swoop_keep = std::exp(-1.0f / (0.05f * sample_rate));
+		drive_push = 0.2f + 2.8f * value[DRIVE];
+		drive_lean = 0.25f * value[DRIVE];
+		drive_rest = std::tanh(drive_lean);
+		drive_scale = 1.0f / std::tanh(drive_push);
+		offset_step = smoothing_for(10.0f, sample_rate);
+		lows_step = smoothing_for(250.0f, sample_rate);
+		highs_step = smoothing_for(20000.0f * std::pow(0.06f, value[WARMTH]), sample_rate);
+		bass_step = smoothing_for(180.0f, sample_rate);
+		bass_gain = std::pow(10.0f, value[BASS] * 12.0f / 20.0f) - 1.0f;    // up to 12 dB more
+		copy_step = smoothing_for(9000.0f, sample_rate);
+		let_go = std::exp(-1.0f / (0.25f * sample_rate));
 		cut_step = step(0.04f);
 		gain = value[MASTER_GAIN] <= PARAMS[MASTER_GAIN].min + 0.01f ? 0.0f : std::pow(10.0f, value[MASTER_GAIN] / 20.0f);
 		for (int l = 0; l < LAYERS; l++) {
@@ -453,8 +489,7 @@ private:
 	}
 	static float random(Voice &v) { return random(v.noise); }
 
-	float render(Voice &v) {
-		float sum = 0.0f;
+	void render(Voice &v, float (&out)[2]) {
 		bool alive = false;
 		v.pressure += (std::fmax(v.own_pressure, shared_pressure) - v.pressure) * finger_smoothing;
 		v.tuning += (v.tuning_to - v.tuning) * finger_smoothing;
@@ -475,19 +510,44 @@ private:
 		const float pitch = v.hz * std::exp2(shift + swing * vibrato / 1200.0f + v.apart);
 		const float first = std::exp2(value[OCTAVE_1] + value[FIFTH] * 7.0f / 12.0f);
 		const float second = std::exp2(value[OCTAVE_2] + value[DETUNE] / 1200.0f + value[FIFTH_2] * 7.0f / 12.0f);
+		// Towards the ends of the keyboard, louder or quieter.
+		const float end = std::fmax(-1.0f, std::fmin(v.octaves_from_c / 2.5f, 1.0f));
+		const float keys = std::exp2(end < 0.0f ? value[LOW_LOUD] * -end : value[HIGH_LOUD] * end);
+		const float level = (1.0f - value[LFO_VOLUME] * (0.5f + 0.5f * swing)) * v.level * keys;
+		// Left and right: a slow sweep, for all notes together or each on its own, and the two layers set apart.
+		const float sweep = std::fmin(1.0f, value[PAN_SWEEP] + v.pressure * value[PRESS_PAN]);
+		if (value[PAN_OWN] > 0.5f) {
+			advance(v.pan_phase, value[PAN_SPEED] * v.lfo_rate);
+		}
+		const float swayed = sweep > 0.0f ? sweep * std::sin((value[PAN_OWN] > 0.5f ? v.pan_phase : pan_phase) * TURN) : 0.0f;
 		for (int l = 0; l < LAYERS; l++) {
 			if (v.layer[l].stage != DONE) {
-				const float cents = v.layer[l].off_pitch * value[SPREAD] * 10.0f + v.layer[l].fixed[TUNE] * value[VARY_PITCH] * 25.0f;
+				if (tick == 1) {    // slow enough to move only when the knobs do
+					wander(v.layer[l]);
+				}
+				const float drift = value[DRIFT] * v.layer[l].drift;
+				const float cents = v.layer[l].off_pitch * value[SPREAD] * 10.0f + v.layer[l].fixed[TUNE] * value[VARY_PITCH] * 25.0f
+						+ drift * 6.0f;
 				const float off = std::exp2(cents / 1200.0f);
-				sum += render_layer(v, l, pitch * off * (l == 0 ? first : second), v.octaves_from_c + shift, swing * wah);
+				const float sound = level * render_layer(v, l, pitch * off * (l == 0 ? first : second), v.octaves_from_c + shift, swing * wah + drift * 0.15f);
+				const float side = std::fmax(-1.0f, std::fmin(swayed + (l == 0 ? -1.0f : 1.0f) * value[PAN_SPREAD], 1.0f));
+				if (side == 0.0f) {
+					out[0] += sound;
+					out[1] += sound;
+				} else {    // the same loudness wherever it is
+					out[0] += sound * std::sqrt(1.0f - side);
+					out[1] += sound * std::sqrt(1.0f + side);
+				}
 				alive = alive || v.layer[l].stage != DONE;
 			}
 		}
 		v.active = alive;
-		// Towards the ends of the keyboard, louder or quieter.
-		const float end = std::fmax(-1.0f, std::fmin(v.octaves_from_c / 2.5f, 1.0f));
-		const float keys = std::exp2(end < 0.0f ? value[LOW_LOUD] * -end : value[HIGH_LOUD] * end);
-		return sum * (1.0f - value[LFO_VOLUME] * (0.5f + 0.5f * swing)) * v.level * keys;
+	}
+
+	void wander(Layer &layer) const {
+		advance(layer.drift_slow, CONTROL_EVERY * 0.11f * (1.0f + 0.5f * layer.fixed[TUNE]));
+		advance(layer.drift_fast, CONTROL_EVERY * 0.47f * (1.0f + 0.5f * layer.fixed[WIDTH]));
+		layer.drift = 0.7f * std::sin(layer.drift_slow * TURN) + 0.3f * std::sin(layer.drift_fast * TURN);
 	}
 
 	float render_layer(Voice &v, int l, float hz, float key_octaves, float wah) {
@@ -537,16 +597,17 @@ private:
 		}
 		float falling = layer.phase - width;
 		falling -= std::floor(falling);
-		float saw = 2.0f * layer.phase - 1.0f;
+		// The saw falls: a rising one would cancel the lowest tone of the square and the sine.
+		float saw = 1.0f - 2.0f * layer.phase;
 		float square = layer.phase < width ? 1.0f : -1.0f;
 		const float curve = value[WAVE_CURVE];
 		if (curve > 0.0f) {    // bent like the charging and discharging of the real circuit
 			const float k = 4.0f * curve;
-			saw = 2.0f * (1.0f - std::exp(-k * layer.phase)) / (1.0f - std::exp(-k)) - 1.0f;
+			saw = 1.0f - 2.0f * (1.0f - std::exp(-k * layer.phase)) / (1.0f - std::exp(-k));
 			const float along = layer.phase < width ? layer.phase / width : (layer.phase - width) / (1.0f - width);
 			square *= 1.0f - 0.5f * curve * along;
 		}
-		saw -= blep(layer.phase, step);
+		saw += blep(layer.phase, step);
 		square = square + blep(layer.phase, step) - blep(falling, step);
 		const float sine = std::sin(layer.phase * TURN);
 		const float noise = random(v);
@@ -569,13 +630,17 @@ private:
 		float low, high, unused;
 		auto damping = [&](float resonance, int own) {
 			const float total = resonance + value[RESONANCE] + layer.fixed[own] * value[VARY_RESO] * 0.3f;
-			return 2.0f - 1.9f * std::fmax(0.0f, std::fmin(total, 1.0f));
+			const float sharp = std::fmax(0.0f, std::fmin(total, 1.0f));
+			return sharp <= 0.8f ? 2.0f - 1.9f * sharp : 0.48f - 2.3f * (sharp - 0.8f);    // the top of the knob rings hard
 		};
 		const float g_high = g(knob[HP_CUTOFF], HIGH_CUT), g_low = g(knob[LP_CUTOFF], LOW_CUT);
 		const bool steep = value[l == 0 ? SLOPE : SLOPE_2] > 0.5f;
 		layer.high.step(source, g_high, damping(knob[HP_RESONANCE], HIGH_RESO), unused, high);
 		if (steep) {
 			layer.high2.step(high, g_high, 1.414f, unused, high);
+		}
+		if (value[DRIVE] > 0.0f) {    // each note overloads on its own, so chords stay clean
+			high = overdriven(high);
 		}
 		layer.low.step(high, g_low, damping(knob[LP_RESONANCE], LOW_RESO), low, unused);
 		if (steep) {
@@ -585,21 +650,73 @@ private:
 		return (low + sine * knob[SINE]) * layer.level * loud * knob[VOLUME];
 	}
 
+	// An overloaded transistor stage: loud parts are rounded off, one side a little more than the other.
+	float overdriven(float x) const {
+		const float in = std::fmax(-3.0f, std::fmin(drive_push * x + drive_lean, 3.0f));
+		const float rounded = in * (27.0f + in * in) / (27.0f + 9.0f * in * in);    // close to tanh, far cheaper
+		return (rounded - drive_rest) * drive_scale;
+	}
+
+	// The whole mix before the effects: no standing offset, more bass, fuller lows and softer highs, and a limiter that
+	// turns loud chords down instead of bending their shape, which would add sour tones between the notes.
+	void shape(float (&both)[2]) {
+		float most = 0.0f;
+		bool quiet = true;
+		for (int side = 0; side < 2; side++) {
+			Tone &t = tone[side];
+			float x = both[side];
+			const bool silent = x == 0.0f;
+			quiet = quiet && silent;
+			t.offset += (x - t.offset) * offset_step;
+			x -= t.offset;
+			if (value[BASS] > 0.0f) {
+				t.bass += (x - t.bass) * bass_step;
+				x += t.bass * bass_gain;
+			}
+			if (value[WARMTH] > 0.0f) {
+				t.lows += (x - t.lows) * lows_step;
+				x += t.lows * value[WARMTH];
+				t.highs += (x - t.highs) * highs_step;
+				x = t.highs;
+			}
+			if (silent) {    // the tails of these filters would never quite end
+				for (float *tail : { &t.offset, &t.bass, &t.lows, &t.highs }) {
+					*tail = std::fabs(*tail) < 1e-5f ? 0.0f : *tail;
+				}
+			}
+			both[side] = x;
+			most = std::fmax(most, std::fabs(x));
+		}
+		loudest = std::fmax(most, loudest * let_go);
+		loudest = quiet && loudest < 1e-5f ? 0.0f : loudest;
+		if (loudest > 0.9f) {
+			both[0] *= 0.9f / loudest;
+			both[1] *= 0.9f / loudest;
+		}
+	}
+
 	// A copy of the sound, a few milliseconds late, with the delay swaying differently left and right.
-	void chorus(float dry, float &left, float &right) {
-		delay[delay_at] = dry;
+	void chorus(const float (&dry)[2], float &left, float &right) {
+		delay[0][delay_at] = dry[0];
+		delay[1][delay_at] = dry[1];
 		advance(chorus_phase, value[CHORUS_SPEED]);
 		const float mix = value[CHORUS] * 0.5f;
-		auto late = [&](float offset) {
-			const float samples = (0.012f + 0.005f * std::sin((chorus_phase + offset) * TURN)) * sample_rate;
+		auto late = [&](int side, float offset) {
+			const float sway = 0.005f * value[CHORUS_DEPTH] * std::sin((chorus_phase + offset) * TURN);
+			const float samples = (0.012f + sway) * sample_rate;
 			float at = delay_at - std::fmin(samples, DELAY - 2.0f);
 			at += at < 0 ? DELAY : 0;
 			const int before = static_cast<int>(at);
 			const float part = at - before;
-			return delay[before % DELAY] * (1.0f - part) + delay[(before + 1) % DELAY] * part;
+			return delay[side][before % DELAY] * (1.0f - part) + delay[side][(before + 1) % DELAY] * part;
 		};
-		left = dry * (1.0f - mix) + late(0.0f) * mix;
-		right = dry * (1.0f - mix) + late(0.5f) * mix;
+		copy[0] += (late(0, 0.0f) - copy[0]) * copy_step;
+		copy[1] += (late(1, 0.5f) - copy[1]) * copy_step;
+		for (float &tail : copy) {
+			tail = std::fabs(tail) < 1e-7f ? 0.0f : tail;
+		}
+		left = dry[0] * (1.0f - mix) + copy[0] * mix;
+		right = dry[1] * (1.0f - mix) + copy[1] * mix;
 		delay_at = (delay_at + 1) % DELAY;
 	}
 };

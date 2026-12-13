@@ -221,7 +221,7 @@ int main(int argc, char **argv) {
 	const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
 	const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
 	const auto *pages = static_cast<const clap_plugin_remote_controls_t *>(plugin->get_extension(plugin, CLAP_EXT_REMOTE_CONTROLS));
-	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 16);
+	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 18);
 	expect("it has every knob", params->count(plugin) == synth::PARAM_COUNT, params->count(plugin));
 	char text[64];
 	params->value_to_text(plugin, synth::LP_CUTOFF, synth::default_position(synth::LP_CUTOFF), text, sizeof(text));
@@ -554,7 +554,25 @@ int main(int argc, char **argv) {
 	expect("...or from side to side", std::fabs(sides(1).first - sides(1).second) > 0.1, sides(1).first - sides(1).second);
 	const std::vector<float> straight = hold(plugin, { { SINE, 0 }, { SAW, 1 } }, 69, 1);
 	const std::vector<float> bent = hold(plugin, { { SINE, 0 }, { SAW, 1 }, { WAVE_CURVE, 1 } }, 69, 1);
-	expect("the wave curve changes the tone", std::fabs(tone(bent, 880, 0.3, 1) / tone(straight, 880, 0.3, 1) - 1) > 0.05, tone(bent, 880, 0.3, 1) / tone(straight, 880, 0.3, 1));
+	// The sine adds to the saw's lowest tone. A saw the other way up would cancel it.
+	const std::vector<float> with_sine = hold(plugin, { { SINE, 0.3f }, { SAW, 0.8f } }, 69, 1);
+	const std::vector<float> saw_alone = hold(plugin, { { SINE, 0 }, { SAW, 0.8f } }, 69, 1);
+	expect("adding the sine to the saw makes the low tone stronger", tone(with_sine, 440, 0.3, 1) > 1.2 * tone(saw_alone, 440, 0.3, 1), tone(with_sine, 440, 0.3, 1) / tone(saw_alone, 440, 0.3, 1));
+	const std::vector<float> driven = hold(plugin, { { SINE, 0 }, { SAW, 0.8f }, { DRIVE, 1 } }, 69, 1);
+	expect("drive changes the tone", std::fabs(tone(driven, 1320, 0.3, 1) / tone(saw_alone, 1320, 0.3, 1) - 1) > 0.05, tone(driven, 1320, 0.3, 1) / tone(saw_alone, 1320, 0.3, 1));
+	const std::vector<float> warm = hold(plugin, { { SINE, 0 }, { SAW, 0.8f }, { WARMTH, 1 } }, 69, 1);
+	expect("warmth raises the lows against the highs", tone(warm, 440, 0.3, 1) / tone(warm, 8800, 0.3, 1) > 2 * tone(saw_alone, 440, 0.3, 1) / tone(saw_alone, 8800, 0.3, 1));
+	// Left and right.
+	const std::vector<float> panned = hold(plugin, { { PAN_SWEEP, 1 }, { PAN_SPEED, 1 } }, 69, 2);
+	const std::vector<float> panned_right = last_right;
+	expect("the pan sweep goes to one side and then the other",
+			(loudness(panned, 1.2, 1.3) - loudness(panned_right, 1.2, 1.3)) * (loudness(panned, 1.7, 1.8) - loudness(panned_right, 1.7, 1.8)) < -0.001);
+	const std::vector<float> apart_left = hold(plugin, { { VOLUME, 0.7f }, { VOLUME_2, 0.7f }, { OCTAVE_2, 1 }, { PAN_SPREAD, 1 } }, 69, 1);
+	expect("layers apart: layer 1 on the left, layer 2 on the right", tone(apart_left, 440, 0.3, 1) > 10 * tone(apart_left, 880, 0.3, 1) && tone(last_right, 880, 0.3, 1) > 10 * tone(last_right, 440, 0.3, 1));
+	const std::vector<float> no_bass = hold(plugin, { { SINE, 1 } }, 36, 1);
+	const std::vector<float> more_bass = hold(plugin, { { SINE, 1 }, { BASS, 1 } }, 36, 1);
+	expect("bass lifts the low notes", loudness(more_bass, 0.3, 1) > 1.8 * loudness(no_bass, 0.3, 1), loudness(more_bass, 0.3, 1) / loudness(no_bass, 0.3, 1));
+	expect("the wave curve changes the tone", std::fabs(tone(bent, 440, 0.3, 1) / tone(straight, 440, 0.3, 1) - 1) > 0.05, tone(bent, 440, 0.3, 1) / tone(straight, 440, 0.3, 1));
 	s = hold(plugin, { { SINE, 0 }, { TRIANGLE, 1 } }, 69, 1);
 	expect("the triangle has odd overtones only", tone(s, 440, 0.3, 1) > 0.05 && tone(s, 880, 0.3, 1) < 0.003 && tone(s, 1320, 0.3, 1) > 0.003, tone(s, 1320, 0.3, 1));
 	const double gentle = tone(hold(plugin, { { SINE, 0 }, { SAW, 1 }, { LP_CUTOFF, 500 } }, 69, 1), 3520, 0.3, 1);

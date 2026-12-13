@@ -8,7 +8,7 @@
 
 namespace synth {
 
-constexpr float ECHO_LONGEST = 2.0f, GAP_LONGEST = 0.2f;    // seconds
+constexpr float ECHO_LONGEST = 4.0f, GAP_LONGEST = 0.2f;    // seconds
 constexpr float SILENT = 1e-4f;    // an amount this low is off: a gliding knob may never reach exactly zero
 
 // A stretch of past sound, read back from any distance, between two samples if need be.
@@ -184,11 +184,5 @@ struct Reverb {
 		r = r * (1.0f - 0.3f * amount) + wet_r * amount;
 	}
 };
-
-// Leaves everything up to 0.8 as it is and bends the rest so that it never passes 1.
-inline float held_back(float x) {
-	const float size = std::fabs(x);
-	return size <= 0.8f ? x : std::copysign(0.8f + 0.2f * std::tanh((size - 0.8f) * 5.0f), x);
-}
 
 }

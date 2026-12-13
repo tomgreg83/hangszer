@@ -62,10 +62,10 @@ inline Layout make_layout() {
 	rows[1].push_back({ "PITCH", SHARED, 2, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Octave", 1, 0 }, { FIFTH_2, "Fifth", 1, 1 } } });
 	rows[2] = {
 		{ "LFO", SHARED, 6, { { LFO_SPEED, "Speed", 0, 0 }, { LFO_PITCH, "Pitch", 1, 0 }, { LFO_FILTER, "Filter", 2, 0 }, { LFO_VOLUME, "Volume", 3, 0 }, { LFO_SHAPE, "Shape", 4, 0 }, { LFO_OWN, "Per note", 5, 0 } } },
-		{ "CHORUS", SHARED, 2, { { CHORUS, "Amount", 0, 0 }, { CHORUS_SPEED, "Speed", 1, 0 } } },
+		{ "CHORUS", SHARED, 3, { { CHORUS, "Amount", 0, 0 }, { CHORUS_SPEED, "Speed", 1, 0 }, { CHORUS_DEPTH, "Depth", 2, 0 } } },
 		{ "TREMOLO", SHARED, 3, { { TREMOLO, "Amount", 0, 0 }, { TREMOLO_SPEED, "Speed", 1, 0 }, { TREMOLO_WIDTH, "Sides", 2, 0 } } },
+		{ "PAN", SHARED, 5, { { PAN_SWEEP, "Sweep", 0, 0 }, { PAN_SPEED, "Speed", 1, 0 }, { PAN_SPREAD, "Layers", 2, 0 }, { PAN_OWN, "Per note", 3, 0 }, { PRESS_PAN, "Press", 4, 0 } } },
 		{ "RING MOD", RING, 5, { { RING_MIX, "Amount", 0, 0 }, { RING_SPEED, "Speed", 1, 0 }, { RING_DEPTH, "Sweep", 2, 0 }, { RING_ATTACK, "Rise", 3, 0 }, { RING_DECAY, "Fall", 4, 0 } } },
-		{ "GLIDE", RING, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Slide", 1, 0 } } },
 	};
 	rows[3] = {
 		{ "PLAYING HARDER", TOUCH, 4, { { HIT_BEND, "Hit bend", 0, 0 }, { PRESS_SPEED, "LFO speed", 1, 0 }, { PRESS_VIBRATO, "Vibrato", 2, 0 }, { PRESS_WAH, "Wah", 3, 0 } } },
@@ -73,10 +73,12 @@ inline Layout make_layout() {
 		{ "UNISON", SOURCE, 2, { { UNISON, "Voices", 0, 0 }, { UNISON_DETUNE, "Detune", 1, 0 } } },
 		{ "KEYBOARD", FILTER, 4, { { LOW_BRIGHT, "Low tone", 0, 0 }, { HIGH_BRIGHT, "High tone", 1, 0 }, { LOW_LOUD, "Low loud", 2, 0 }, { HIGH_LOUD, "High loud", 3, 0 } } },
 		{ "MORE", PULSE, 3, { { WAVE_CURVE, "Curve", 0, 0 }, { SUSTAIN_MODE, "Sustain", 1, 0 }, { PEDAL_WAH, "Pedal wah", 2, 0 } } },
+		{ "GLIDE", RING, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Slide", 1, 0 } } },
 	};
 	rows[4] = {
 		{ "ECHO", LOUD, 6, { { ECHO, "Amount", 0, 0 }, { ECHO_TIME, "Time", 1, 0 }, { ECHO_REPEATS, "Repeats", 2, 0 }, { ECHO_TONE, "Tone", 3, 0 }, { ECHO_WOBBLE, "Wobble", 4, 0 }, { ECHO_SIDES, "Sides", 5, 0 } } },
 		{ "REVERB", LOUD, 4, { { REVERB, "Amount", 0, 0 }, { REVERB_LENGTH, "Length", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Gap", 3, 0 } } },
+		{ "ANALOG", SOURCE, 4, { { DRIVE, "Drive", 0, 0 }, { BASS, "Bass", 1, 0 }, { WARMTH, "Warmth", 2, 0 }, { DRIFT, "Drift", 3, 0 } } },
 		{ "MASTER", SHARED, 4, { { BRILLIANCE, "Bright", 0, 0 }, { RESONANCE, "Reso", 1, 0 }, { KEY_FOLLOW, "Follow", 2, 0 }, { SPREAD, "Spread", 3, 0 } } },
 	};
 
@@ -131,7 +133,7 @@ inline Layout make_layout() {
 		for (int id : { LP_CUTOFF, HP_CUTOFF, VOLUME }) {
 			control.bright = control.bright || control.id == id || control.id == LAYER_SIZE + id;
 		}
-		for (int id : { BRILLIANCE, RESONANCE, CHORUS, RING_MIX }) {
+		for (int id : { BRILLIANCE, RESONANCE, CHORUS, RING_MIX, DRIVE, BASS, WARMTH, PAN_SWEEP }) {
 			control.bright = control.bright || control.id == id;
 		}
 	}
@@ -193,7 +195,7 @@ std::vector<GraphPoint> graph_points(GraphKind kind, int layer, Knob knob, std::
 		ease(wide(RELEASE), sustain, 0);
 		handle(RELEASE, -1, 0);
 	} else if (kind == SWEEP_GRAPH) {
-		auto height = [](float octaves) { return (octaves + 6.0f) / 12.0f; };    // the middle is the cut-off knobs' own setting
+		auto height = [](float octaves) { return (octaves + 8.0f) / 16.0f; };    // the middle is the cut-off knobs' own setting
 		const float start = height(real(SWEEP_START)), peak = height(real(SWEEP_PEAK));
 		points = { { 0, start } };
 		handle(-1, SWEEP_START, 2);    // Start and Peak each cover half the height

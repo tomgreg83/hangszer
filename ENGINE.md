@@ -5,14 +5,14 @@ Project status and history are in `HANDOFF.md`. If this file and the code disagr
 
 ## 1. The short picture
 
-The engine (`engine/`, plain C++) only makes sound. You tell it which notes to play and where its 112 knobs stand.
+The engine (`engine/`, plain C++) only makes sound. You tell it which notes to play and where its 122 knobs stand.
 Tempo, rhythm, modes, chords and data belong to the app.
 
 ```
 each note, up to 16 at once, in two layers:
-  saw + square + triangle + noise -> high-pass -> low-pass -> + sine -> volume shape -> layer level
+  saw + square + triangle + noise -> high-pass -> drive -> low-pass -> + sine -> volume shape -> layer level
 then all notes together:
-  ring modulator -> soft limit -> chorus -> tremolo -> echo -> reverb -> master gain -> left, right
+  ring modulator -> bass and warmth -> limiter -> chorus -> tremolo -> echo -> reverb -> master gain -> left, right
 ```
 
 ## 2. The elements
@@ -31,6 +31,11 @@ then all notes together:
 - **Touch.** A harder hit (velocity) makes a note brighter and louder, and can bend into its pitch. A hit of 0.75
   leaves the brightness as the knobs say.
 - **Voice differences.** Each of the 16 voices can be slightly off in its own fixed way, like analog hardware.
+- **Analog.** "Drive" overloads each note a little, between its two filters. "Bass" lifts the low end, "Warmth" fills out
+  the lows and softens the highs of the whole sound. "Drift" lets each voice wander slowly in pitch and brightness.
+- **Pan.** Sweeps the sound between left and right (all notes together or each on its own), and can set the two
+  layers on opposite sides.
+- **Limiter.** Loud chords are turned down, not distorted.
 - **Ring modulator.** Multiplies everything by a sine: metallic, bell-like, alien. Its speed can climb and fall.
 - **Glide.** A new note slides in from the one before.
 - **Chorus, tremolo, echo, reverb.** Width, volume pulsing, repeats (which can bounce left and right), and a room.
@@ -46,13 +51,13 @@ then send notes. It is silent until a note arrives.
 | `note_off(id)` | Lets that note go. `-1` lets everything go, so use ids of 0 or more. |
 | `move_note(id, midi_note)` | Changes a held note's pitch at once, without starting it again. |
 | `set_note_bend(id, semitones)` | Bends one note by any amount, fractions too. `-1`: every sounding note. |
-| `set_pitch_wheel(amount)` | Bends the whole synth, -1..1, as far as the "Bend range" knob says (0 to 12 semitones). |
+| `set_pitch_wheel(amount)` | Bends the whole synth, -1..1, as far as the "Bend range" knob says (0 to 24 semitones). |
 | `set_pressure(id, amount)` | How hard one note is pressed, 0..1. `-1`: the whole keyboard. |
 | `set_sustain(down)` | The sustain pedal. |
 | `set_expression(amount)` | The expression pedal: overall level, 0..1. It starts at 1. |
 | `set_param(index, position)` | Turns a knob. `position` is always 0..1, whatever the knob measures. |
 | `get_param(index)` | Where a knob stands, 0..1. |
-| `get_param_count()` | 112. |
+| `get_param_count()` | 122. |
 | `get_param_info(index)` | `{ "name": ..., "section": ... }`. |
 | `get_param_text(index, position)` | That position in words, such as "700 Hz" or "1.2 s". |
 | `get_preset_names()` | The ready-made sounds. |
@@ -86,7 +91,7 @@ func set_drift(amount: float) -> void:
 
 ## `amount` is 0..1, from whatever the app measures.
 func set_brightness(amount: float) -> void:
-	turn("Brightness", lerpf(-2.0, 2.0, amount), -4.0, 4.0)
+	turn("Brightness", lerpf(-2.0, 2.0, amount), -6.0, 6.0)
 
 
 ## Turns an evenly spaced knob to a real value. `low` and `high` are its range in the table below.
@@ -107,7 +112,7 @@ sets its own "Bend range", so set that knob after `load_preset`. Both can be cal
 
 **Pressure** only does something if a "Press ..." knob is above zero.
 
-**A sound designed by ear** can be kept: the demo app's Save button writes all 112 knobs to `user://my_synth.json`,
+**A sound designed by ear** can be kept: the demo app's Save button writes all 122 knobs to `user://my_synth.json`,
 one `"Section / Name": position` entry each, which an app can read and apply with `set_param`, plus a `"preset"`
 entry with the name it started from. The demo's sliders
 only cover the sources, filters, sweep and volume of layer 1.
@@ -115,7 +120,7 @@ only cover the sources, filters, sweep and volume of layer 1.
 ## 4. What changes a sounding note
 
 **At once** (good for data that keeps moving): sources, levels, cut-offs, resonance, brightness, envelope and sweep
-times, pulse width and PWM, detune, octaves, LFO, ring modulator, chorus, tremolo, echo, reverb, master gain. Knob
+times, pulse width and PWM, detune, octaves, LFO, ring modulator, chorus, tremolo, echo, reverb, drive, bass, warmth, drift, pan, master gain. Knob
 moves are smoothed over a few milliseconds, so they do not click.
 
 **Only new notes** pick up: velocity, "Unison", "Unison detune", "Vary touch", "Vary times", "Hit to bend", where the
@@ -125,7 +130,7 @@ sweep starts from, and "Glide".
 
 - **One `SynthStream` is one sound.** Its knobs apply to all its notes. For a pad and a lead at the same time, make
   two, each with its own player. Never give one stream to two players.
-- **CPU:** 16 held notes take about 4-6% of one Mac core, about 10% with every feature on. Each extra synth adds its own.
+- **CPU:** 16 held notes take about 8% of one Mac core, about 10% with every feature on. Each extra synth adds its own.
 - **Loudness:** keep "Master gain" at 0 dB or below (position 0.889 or lower); above that the output can clip.
 - **In a headset**, high resonance and a loud ring modulator can be piercing. Limit the range an app may reach.
 - **Timing:** notes and knobs take effect at the start of the next block of sound (roughly a hundredth of a second),
@@ -171,7 +176,7 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 | Triangle | 87 / 88 | 0 to 1 | Soft, flute-like |
 | Sine | 3 / 22 | 0 to 1 | Pure low body; skips the filters |
 | Noise | 4 / 23 | 0 to 1 | Hiss, breath, wind |
-| PWM speed | 40 / 42 | 0.05 to 12 Hz, multiplying | How fast the pulse width moves |
+| PWM speed | 40 / 42 | 0.05 to 60 Hz, multiplying | How fast the pulse width moves |
 | PWM depth | 41 / 43 | 0 to 1 | How far it moves: thickness, shimmer |
 | Wave curve | 86 | 0 to 1 | Bends saw and square like real circuits (both layers) |
 
@@ -179,77 +184,77 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 
 | Knob | # | Range | What it does |
 |---|---|---|---|
-| High cut-off | 5 / 24 | 20 to 8000 Hz, multiplying | Removes what is below: thinner |
-| High reso | 6 / 25 | 0 to 1 | Whistle at the high-pass edge |
-| Low cut-off | 7 / 26 | 40 to 16000 Hz, multiplying | Removes what is above: darker when low |
-| Low reso | 8 / 27 | 0 to 1 | Whistle at the low-pass edge |
+| High cut-off | 5 / 24 | 20 to 16000 Hz, multiplying | Removes what is below: thinner |
+| High reso | 6 / 25 | 0 to 1 | Whistle at the high-pass edge; rings hard above 0.8 |
+| Low cut-off | 7 / 26 | 20 to 20000 Hz, multiplying | Removes what is above: darker when low |
+| Low reso | 8 / 27 | 0 to 1 | Whistle at the low-pass edge; rings hard above 0.8 |
 | Slope | 89 / 90 | position: 0 gentle, 1 steep | Gentle or steep filters |
 
 ### Sweep (per layer)
 
 | Knob | # | Range | What it does |
 |---|---|---|---|
-| Start | 9 / 28 | -6 to 0 octaves | Where the filters begin, below the knobs |
-| Peak | 10 / 29 | 0 to 6 octaves | How far above the knobs they reach |
-| Rise | 11 / 30 | 0.005 to 8 s, multiplying | Time from start to peak |
-| Settle | 12 / 31 | 0.02 to 10 s, multiplying | Time from peak back to the knobs |
-| Fall | 13 / 32 | 0.02 to 10 s, multiplying | Time back to start after release |
+| Start | 9 / 28 | -8 to 0 octaves | Where the filters begin, below the knobs |
+| Peak | 10 / 29 | 0 to 8 octaves | How far above the knobs they reach |
+| Rise | 11 / 30 | 0.001 to 60 s, multiplying | Time from start to peak |
+| Settle | 12 / 31 | 0.005 to 60 s, multiplying | Time from peak back to the knobs |
+| Fall | 13 / 32 | 0.005 to 60 s, multiplying | Time back to start after release |
 
 ### Volume shape (per layer)
 
 | Knob | # | Range | What it does |
 |---|---|---|---|
-| Attack | 14 / 33 | 0.002 to 8 s, multiplying | Fade in |
-| Decay | 15 / 34 | 0.02 to 10 s, multiplying | Time down to the sustain level |
+| Attack | 14 / 33 | 0.001 to 60 s, multiplying | Fade in |
+| Decay | 15 / 34 | 0.005 to 60 s, multiplying | Time down to the sustain level |
 | Sustain | 16 / 35 | 0 to 1 | Level while held; 0 makes a pluck |
-| Release | 17 / 36 | 0.02 to 10 s, multiplying | Fade out after letting go |
+| Release | 17 / 36 | 0.005 to 60 s, multiplying | Fade out after letting go |
 | Level | 18 / 37 | 0 to 1 | The layer's loudness |
 
 ### Tuning
 
 | Knob | # | Range | What it does |
 |---|---|---|---|
-| Detune | 38 | 0 to 50 cents | Layer 2 against layer 1: width, beating |
-| Octave | 91 / 39 | position: 0 is -2, 0.25 is -1, 0.5 is none, 0.75 is +1, 1 is +2 octaves | Moves the layer by octaves |
+| Detune | 38 | 0 to 100 cents | Layer 2 against layer 1: width, beating |
+| Octave | 91 / 39 | -3 to 3 octaves, whole steps | Moves the layer by octaves |
 | Fifth | 92 / 93 | position: 0 off, 1 on | Moves the layer up a fifth |
-| Unison | 94 | position: 0 one, 0.33 two, 0.67 three, 1 four voices | Voices per key |
-| Unison detune | 95 | 0 to 50 cents | How far apart they are tuned |
+| Unison | 94 | position: 0 one voice, 1 eight voices, evenly spaced | Voices per key |
+| Unison detune | 95 | 0 to 100 cents | How far apart they are tuned |
 
 ### Touch (per layer unless said)
 
 | Knob | # | Range | What it does |
 |---|---|---|---|
-| Hit to bright | 50 / 54 | 0 to 4 octaves | Harder hit, brighter |
+| Hit to bright | 50 / 54 | 0 to 6 octaves | Harder hit, brighter |
 | Hit to loud | 51 / 55 | 0 to 1 | Harder hit, louder |
-| Press to bright | 52 / 56 | 0 to 4 octaves | Pressing harder, brighter |
+| Press to bright | 52 / 56 | 0 to 6 octaves | Pressing harder, brighter |
 | Press to loud | 53 / 57 | 0 to 1 | Pressing harder, louder |
-| Hit to bend | 79 | 0 to 700 cents, fine near zero | Hard hits slide up into the note |
-| Press to LFO speed | 80 | 0 to 3 octaves | Pressing speeds up the LFO |
-| Press to vibrato | 81 | 0 to 100 cents, fine near zero | Pressing adds vibrato |
-| Press to wah | 82 | 0 to 3 octaves | Pressing adds wah |
-| Bend range | 62 | 0 to 12 semitones | How far the pitch wheel reaches |
+| Hit to bend | 79 | 0 to 1200 cents, fine near zero | Hard hits slide up into the note |
+| Press to LFO speed | 80 | 0 to 6 octaves | Pressing speeds up the LFO |
+| Press to vibrato | 81 | 0 to 600 cents, fine near zero | Pressing adds vibrato |
+| Press to wah | 82 | 0 to 6 octaves | Pressing adds wah |
+| Bend range | 62 | 0 to 24 semitones | How far the pitch wheel reaches |
 
 ### Movement
 
 | Knob | # | Range | What it does |
 |---|---|---|---|
-| LFO speed | 44 | 0.05 to 20 Hz, multiplying | Speed of the slow wave |
+| LFO speed | 44 | 0.02 to 200 Hz, multiplying | Speed of the slow wave |
 | LFO shape | 77 | position: 0 sine, 0.25 ramp down, 0.5 ramp up, 0.75 square, 1 noise | Its shape; noise is a rough random one |
 | LFO per note | 78 | position: 0 shared, 1 own | One shared wave, or one per note |
-| LFO to pitch | 45 | 0 to 100 cents | Vibrato |
-| LFO to filter | 46 | 0 to 3 octaves | Wah |
+| LFO to pitch | 45 | 0 to 1200 cents, fine near zero | Vibrato |
+| LFO to filter | 46 | 0 to 6 octaves | Wah |
 | LFO to volume | 47 | 0 to 1 | Pulsing |
 | Tremolo | 83 | 0 to 1 | Volume swinging |
-| Tremolo speed | 84 | 0.5 to 14 Hz, multiplying | How fast |
+| Tremolo speed | 84 | 0.05 to 50 Hz, multiplying | How fast |
 | Tremolo width | 85 | 0 to 1 | 0: together; 1: left and right take turns |
 
 ### Whole sound
 
 | Knob | # | Range | What it does |
 |---|---|---|---|
-| Brightness | 60 | -4 to 4 octaves | Moves all filters at once |
+| Brightness | 60 | -6 to 6 octaves | Moves all filters at once |
 | Resonance | 61 | 0 to 1 | Adds resonance to all filters |
-| Key follow | 58 | 0 to 1 | Higher notes open the filters more |
+| Key follow | 58 | 0 to 1.5 | Higher notes open the filters more |
 | Note spread | 59 | 0 to 1 | Small random differences per note |
 | Low keys bright | 96 | -2 to 2 octaves | Brighter or darker towards low notes |
 | High keys bright | 97 | -2 to 2 octaves | The same for high notes |
@@ -272,11 +277,11 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 | Knob | # | Range | What it does |
 |---|---|---|---|
 | Ring amount | 63 | 0 to 1 | How metallic |
-| Ring speed | 64 | 0.5 to 2000 Hz, multiplying | Its pitch |
-| Ring sweep | 65 | 0 to 5 octaves | How far the pitch climbs |
-| Ring rise | 66 | 0.001 to 5 s, multiplying | Time to climb |
-| Ring fall | 67 | 0.01 to 10 s, multiplying | Time to come back |
-| Glide | 68 | 0 to 2 s per octave, fine near zero | Slide between notes, seconds per octave |
+| Ring speed | 64 | 0.1 to 8000 Hz, multiplying | Its pitch |
+| Ring sweep | 65 | 0 to 8 octaves | How far the pitch climbs |
+| Ring rise | 66 | 0.001 to 20 s, multiplying | Time to climb |
+| Ring fall | 67 | 0.01 to 30 s, multiplying | Time to come back |
+| Glide | 68 | 0 to 6 s per octave, fine near zero | Slide between notes, seconds per octave |
 | Glide steps | 69 | position: 0 smooth, 1 steps | Smooth slide or in semitones |
 
 ### Chorus, echo, reverb
@@ -284,17 +289,37 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 | Knob | # | Range | What it does |
 |---|---|---|---|
 | Chorus | 48 | 0 to 1 | Width and thickness |
-| Chorus speed | 49 | 0.05 to 8 Hz, multiplying | How fast it sways |
+| Chorus speed | 49 | 0.05 to 20 Hz, multiplying | How fast it sways |
+| Chorus depth | 112 | 0 to 1 | How far it sways; high values bend the pitch audibly |
 | Echo | 102 | 0 to 1 | How loud the repeats |
-| Echo time | 103 | 0.02 to 2 s, multiplying | Gap between repeats; changing it bends their pitch |
-| Echo repeats | 104 | 0 to 0.95 | How many |
+| Echo time | 103 | 0.02 to 4 s, multiplying | Gap between repeats; changing it bends their pitch |
+| Echo repeats | 104 | 0 to 0.98 | How many |
 | Echo tone | 105 | 0 to 1 | Dull to clear |
 | Echo wobble | 106 | 0 to 1 | Tape-like unsteadiness |
 | Echo sides | 107 | 0 to 1 | Bounce left and right |
 | Reverb | 108 | 0 to 1 | How much room |
-| Reverb length | 109 | 0.3 to 12 s, multiplying | How long it rings |
+| Reverb length | 109 | 0.3 to 30 s, multiplying | How long it rings |
 | Reverb tone | 110 | 0 to 1 | Dark to bright room |
 | Reverb gap | 111 | 0 to 0.2 s | Silence before the room answers |
+
+### Analog
+
+| Knob | # | Range | What it does |
+|---|---|---|---|
+| Drive | 113 | 0 to 1 | Overload on each note: thicker, grittier |
+| Warmth | 114 | 0 to 1 | Fuller lows, softer highs |
+| Drift | 115 | 0 to 1 | Slow wandering of pitch and brightness, up to 6 cents |
+| Bass | 116 | 0 to 1 | Low end, up to 12 dB more |
+
+### Pan
+
+| Knob | # | Range | What it does |
+|---|---|---|---|
+| Pan sweep | 117 | 0 to 1 | How far the sound moves between left and right |
+| Pan speed | 118 | 0.02 to 40 Hz, multiplying | How fast |
+| Layers apart | 119 | 0 to 1 | Layer 1 to the left, layer 2 to the right |
+| Pan per note | 120 | position: 0 shared, 1 own | All notes move together, or each on its own |
+| Press to pan | 121 | 0 to 1 | Pressing harder adds sweep |
 
 ### Output and pedals
 

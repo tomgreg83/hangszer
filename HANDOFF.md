@@ -12,10 +12,13 @@ Rewritten 2026-12-13 for a fresh session. Keep it current: change what is out of
 
 ## State right now
 - Everything is committed and pushed to `origin/main`, except what git ignores (below). Commit and push only when he asks.
+- **Warmth work, 2026-12-13,** after he said the sounds were thin, not warm, and off even with Detune 0. Causes found: the saw was upside down against the square and sine and cancelled the lowest tone (up to 34 dB); chords overloaded the output's soft clipper; the chorus bent pitch about 32 cents with no depth control. Fixed, and added Chorus depth, Drive, Warmth and Drift. Every preset but Pure sine got depth 0.35, Drive 0.25, Warmth 0.4, Drift 0.2.
+- **Bass, pan and limits, same day,** after he said it still lacked bass. The sounds converted from slider positions (5 from the manual, 8 local) had filters far too closed and some envelope times far too long: cut-offs, envelope depth and times redone; key follow 0.75 instead of 1. Added Bass and the Pan section (sweep left and right, layers apart). Raised many knob limits (he finds low caps pointless; long attacks are welcome) and made resonance ring much harder at the top. **He has not heard it yet; he means to test it on 2026-12-14.** Before and after clips: `bin/listen/`.
+- Still possibly "off" by design: "Note spread" tunes each note a few cents apart, and PWM sounds like slight detuning. Both are knobs.
 - The history was rewritten on 2026-12-13. A clone made before that day must be deleted and cloned again, never pushed from.
 - The plug-in installed on this Mac is the latest build.
 - **He has confirmed little of the recent work by ear or eye.** He tested the build with ring modulator, gliding and the new look ("it works great"). No verdict yet on the 31 movement and playing knobs, echo and reverb, the newer presets, the Presets menu or the GT83 name in Bitwig.
-- Ways back (git-ignored): `bin/before-gt83/`, `bin/before-presets/`, `bin/before-movement/`, `bin/before-more-presets/`, `bin/before-effects/`, and `bin/before-history-clean.bundle`.
+- Ways back (git-ignored): `bin/before-gt83/`, `bin/before-presets/`, `bin/before-movement/`, `bin/before-more-presets/`, `bin/before-effects/`, `bin/before-warmth/` (the engine with all local presets, and the plug-in as installed before), `bin/before-bass/` (the same, after the warmth work), and `bin/before-history-clean.bundle`.
 
 ## Who this is for
 Tamas is an art director and graphic designer with some coding knowledge, new to music programming.
@@ -29,12 +32,12 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 - Tests run headless, with a wall-clock limit, one or two processes at a time.
 
 ## What GT83 is now
-- **The engine:** two layers per note, 16 voices, 112 knobs, echo and reverb. `ENGINE.md` describes all of it. About 4-6% of one core on the M5 Pro for 16 notes, 10% with every feature on.
+- **The engine:** two layers per note, 16 voices, 122 knobs, echo and reverb. `ENGINE.md` describes all of it. About 8% of one core on the M5 Pro for 16 notes, 10% with every feature on.
 - **Presets:**
   - 19 in the project: 11 in `engine/presets.h` (five of them converted from the CS-80 manual's patch charts) and 8 designed on GT83's knobs in `engine/presets_own.inc` (Copper horns, Night strings, Slow tide, Neon lead, Glass harp, Floor bass, Iron bells, Dust choir).
   - **8 more on this Mac only**, in `engine/presets_local.inc`: git-ignored, so **never push it**, and git does not back it up. `presets.h` includes it when it is there.
 - **Plug-in:** input from notes, pitch wheel, sustain and expression pedals, channel and per-note pressure, and Bitwig's note expressions. The mod wheel does nothing (he maps it in Bitwig). Its "Presets" menu shows the preset last picked and is saved with the project.
-- **Panel** (Mac only), 1222 x 806: a row per layer and three shared rows. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing), saturated section colours, master gain bottom right. Drag up/down, Shift for fine, double-click resets. Title: Microgramma Extd D Bold as outlines, so no font file is shipped.
+- **Panel** (Mac only), 1250 x 806: a row per layer and three shared rows. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing), saturated section colours, master gain bottom right. Drag up/down, Shift for fine, double-click resets. Title: Microgramma Extd D Bold as outlines, so no font file is shipped.
 - **Godot:** `SynthStream` has notes, knobs, presets, per-note bend, pitch wheel, pressure, and the sustain and expression pedals. The playing controls were checked once by recording Godot's audio; no test in the project covers them. The demo's sliders show **layer 1 only**.
 
 ## Files
@@ -42,7 +45,7 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 |---|---|
 | `ENGINE.md` | The guide: sound, knobs, Godot calls, pairing data with sound. |
 | `engine/params.h`, `synth.h`, `effects.h`, `presets*` | The sound. Plain C++: **never include Godot or plug-in code here.** `params.h` lists every knob. |
-| `plugin/hangszer_clap.cpp` | The CLAP plug-in (16 knob pages for Bitwig, saved with the project). |
+| `plugin/hangszer_clap.cpp` | The CLAP plug-in (18 knob pages for Bitwig, saved with the project). |
 | `plugin/panel_layout.h` | Where everything sits, plain C++. |
 | `plugin/panel_mac.mm`, `panel_art_mac.h`, `title_gt83.h` | Mac drawing and mouse. |
 | `plugin/test_plugin.cpp`, `test_panel_mac.mm` | Headless tests; the panel test writes `bin/panel.png` and `bin/panel_dragged.png`. |
@@ -81,7 +84,8 @@ Yamaha's owner's manual is in `thirdparty/reference/cs80/` (copyrighted, never c
 Suggested steps, **none agreed yet**:
 1. A **Windows build** of the Godot extension (and release builds): `synth.gdextension` has only the Mac debug line.
 2. A **drop-in folder** (`addons/gt83/`: extension, binaries, a few GDScript helpers) that copies into any Godot project.
-3. A **clock** for rhythm. GDScript runs once per frame, so notes timed from it are uneven. Split: the app decides tempo and notes, new C++ beside the engine plays them at the booked moment, the engine stays as it is.
+3. An **arpeggiator, in the engine** (he asked for it, mainly so the Godot app can use it to generate). Not built yet. It needs the clock below, so build them together.
+4. A **clock** for rhythm. GDScript runs once per frame, so notes timed from it are uneven. Split: the app decides tempo and notes, new C++ beside the engine plays them at the booked moment, the engine stays as it is.
 
 **Music playing by itself: not to be started.** He has not thought out how it should work.
 
