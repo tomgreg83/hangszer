@@ -38,7 +38,7 @@ func _init() -> void:
 	var original: AudioStreamWAV = Inst.make_tone()
 	var same := true
 	for i in Inst.SAMPLE_FRAMES:
-		var phase := TAU * Inst.SAMPLE_CYCLES * i / Inst.SAMPLE_FRAMES
+		var phase: float = TAU * Inst.SAMPLE_CYCLES * i / Inst.SAMPLE_FRAMES
 		var v := 0.0
 		for h in range(1, 7):
 			v += sin(phase * h) / (h * h)
@@ -114,7 +114,7 @@ func _init() -> void:
 	var pure_index: int = Recipe.preset_names().find("pure")
 	panel._presets.select(pure_index)
 	panel._on_preset(pure_index)
-	expect("choosing a preset moves the sliders and the sound", panel._sliders[2].value == 0.0 and level(inst._players[0].stream, 3) < 0.01 and inst.attack_s == 0.05)
+	expect("choosing a preset moves the sliders and the sound", panel._sliders[2].value == 0.0 and level(inst._players[0].stream, 3) < 0.01 and is_equal_approx(inst.attack_s, 0.05))
 	panel._sliders[0].value = 0.4
 	panel.save()
 	panel._on_preset(Recipe.preset_names().find("bright"))

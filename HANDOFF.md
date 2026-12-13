@@ -55,10 +55,10 @@ He also said: this is only the basics; he is not sure how the app will go. **Kee
 - Tamas wants to continue on other computers and on his phone (a Claude cloud session on this repo). Commit and push before switching devices; pull on the other one.
 - The test commands in this file point at the Mac's Godot (`/Applications/Godot.app/...`). A cloud session may not have Godot; say so rather than working around it.
 
-## Sound recipe + sound panel (2026-11-21, built in a cloud session, NOT YET RUN)
-Tamas said go. Built without Godot (the cloud session has none), so **run the tests on the Mac first**:
+## Sound recipe + sound panel (2026-11-21, built in a cloud session; tests run on the Mac 2026-11-25)
+Built without Godot (the cloud session has none). On the Mac all four tests pass after two fixes in `test_recipe.gd` only: a `:=` that Godot could not type (value read from a runtime-loaded script), and an exact `== 0.05` on the attack slider, which snaps to 0.0499999 (now `is_equal_approx`). Run:
 `perl -e 'alarm 60; exec @ARGV' /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script test_recipe.gd`
-and re-run the other three tests, since `modal_instrument.gd` and `demo.gd` changed.
+Tamas tried it (2026-12-12): nothing breaks, a good baseline for now.
 - `instrument_recipe.gd`: a recipe = 6 overtone volumes (0-1), `attack_s`, `release_s`. Five presets (warm = the original tone, soft, bright, hollow, pure). Saves/loads JSON.
 - `modal_instrument.gd`: new `apply_recipe(recipe)`; `make_tone(harmonics)` takes the volumes (no argument = the original tone, unchanged), with a gain limit so loud settings never clip. Affects only the generated tone, not recorded `samples`. A key already held keeps its old tone until pressed again (a player's stream is reset by `retune()`; not checked whether that cuts a held note).
 - `recipe_panel.gd`: panel with preset menu, 6 overtone sliders, attack, release, Save/Load (file `user://my_sound.json`). Controls do not take keyboard focus, so A S D F ... keep playing. Added to the top right in `demo.gd`.
