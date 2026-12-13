@@ -1,0 +1,8 @@
+[configuration]
+
+entry_symbol = "synth_library_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+
+macos.debug = "res://bin/libsynth.macos.template_debug.arm64.dylib"

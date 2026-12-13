@@ -13,3 +13,8 @@ config_version=5
 config/name="GodotInstrument"
 run/main_scene="res://demo.tscn"
 config/features=PackedStringArray("4.7")
+
+[display]
+
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"

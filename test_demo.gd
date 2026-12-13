@@ -93,6 +93,61 @@ func _init() -> void:
 		key_event(k, false)
 	await create_timer(0.5).timeout
 
+	# Z / X move the keys an octave. The mode is lydian here, the home note D.
+	var tap := func(k: Key):
+		key_event(k, true)
+		key_event(k, false)
+	tap.call(KEY_X)
+	var text: String = demo.get_node("Label").text
+	expect("X goes an octave up and says so", inst.note_for_key(0) == 62 and text.contains("octave 4") and text.contains("D4 to F#5"), text.get_slice("\n", 0))
+	expect("the shared home note is untouched", state.root_note == 50)
+	key_event(KEY_A, true)
+	heard = await listen()
+	expect("the sound is D4, 293.66 Hz", absf(heard[1] - to_hz.call(62)) < 2.0, "%.2f Hz" % heard[1])
+	tap.call(KEY_Z)
+	heard = await listen()
+	expect("a held note survives an octave change and moves with it", heard[0] > 0.01 and absf(heard[1] - to_hz.call(50)) < 1.0, "%.2f Hz" % heard[1])
+	key_event(KEY_A, false)
+	for i in 5:
+		tap.call(KEY_X)
+	expect("it stops two octaves up", inst.octave_shift == 2)
+	key_event(KEY_L, true)
+	key_event(KEY_SEMICOLON, true)
+	expect("the highest key is still in tune", absf(inst._players[9].pitch_scale * inst.SAMPLE_HZ - to_hz.call(inst.note_for_key(9))) < 0.1)
+	key_event(KEY_L, false)
+	key_event(KEY_SEMICOLON, false)
+	for i in 6:
+		tap.call(KEY_Z)
+	expect("it stops two octaves down", inst.octave_shift == -2 and demo.get_node("Label").text.contains("octave 1"))
+
+	# Window shapes: every key must stay on screen.
+	for shape in [Vector2i(1152, 648), Vector2i(600, 900), Vector2i(1800, 600), Vector2i(500, 400)]:
+		root.size = shape
+		await process_frame
+		var area := root.get_visible_rect()
+		var inside := true
+		for i in 10:
+			for side in [-0.045, 0.045]:
+				inside = inside and area.has_point(cam.unproject_position(inst.get_child(i).global_position + Vector3(side, 0, 0)))
+		expect("all keys on screen in a %d x %d window" % [shape.x, shape.y], inside, str(area.size))
+	expect("there is a full screen button that leaves the keyboard alone", demo.find_child("FullScreen", true, false).focus_mode == Control.FOCUS_NONE)
+
+	# The C++ engine: hold T.
+	if not ClassDB.class_exists("ToneStream"):
+		print("SKIP  the C++ engine is not compiled on this computer")
+	else:
+		root.size = Vector2i(1152, 648)
+		expect("the label mentions the C++ tone", demo.get_node("Label").text.contains("hold T"))
+		await create_timer(0.6).timeout
+		key_event(KEY_T, true)
+		heard = await listen()
+		expect("holding T plays the C++ tone", heard[0] > 0.05, "level %.3f" % heard[0])
+		expect("the C++ tone is A4, 440 Hz", absf(heard[1] - 440.0) < 1.0, "%.2f Hz" % heard[1])
+		key_event(KEY_T, false)
+		await create_timer(0.3).timeout
+		silence = await listen()
+		expect("silent after letting go of T", silence[0] < 0.001, str(silence[0]))
+
 	demo.free()
 	AudioServer.remove_bus_effect(0, 0)
 	print("all passed" if failed == 0 else "%d FAILED" % failed)

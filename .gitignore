@@ -1,3 +1,10 @@
 # Godot rebuilds this cache folder by itself
 .godot/
 .DS_Store
+# downloaded build tools, not part of the project
+thirdparty/
+# compiled from engine/ and godot_ext/
+bin/
+*.os
+*.o
+.sconsign.dblite

@@ -80,3 +80,44 @@ Tamas tried it (2026-12-12): nothing breaks, a good baseline for now.
 6. Later: the same generator in GML for GameMaker.
 
 Check what Godot 4.7 already offers before writing any custom mechanism, and say what was checked.
+
+## Octave keys, window resizing, full screen (2026-12-12)
+- Z / X move the keys down / up an octave (`octave_shift` on the instrument, -2 to +2; the shared key and mode are unchanged). The label shows the octave and note range. A held note moves with the change.
+- The window can be any size; everything scales and all keys stay in view (`stretch` settings in `project.godot`, camera fit in `demo.gd`).
+- Full screen: on-screen button or Enter; Esc leaves. If Godot shows the game embedded inside the editor, turn that embedding off to resize it.
+- All four tests pass headless. Not yet tried in a real window.
+
+## The bigger goal (Tamas, 2026-12-12)
+A robust, reusable music base whose parts plug into his other apps. Example: in his astronomy app the music is generated from modes and shifts gently with where you are and what you are doing.
+- Today's split: core = `music_state.gd`, `modal_instrument.gd`, `instrument_recipe.gd`; demo only = `demo.*`, `recipe_panel.gd`.
+- The astronomy app is also Godot, on GitHub, built mainly in VR on a PC; not on this Mac. Do not touch it for now; it gets tied in later. So reuse = copy the core folder into it.
+
+## Proposed roadmap (not agreed yet; brainstorm with him first)
+1. Agree how a host app talks to the music (likely: it sets mode / mood on `MusicState`, the music reacts).
+2. A first pad layer: slow chords in the current mode, using the generated tone, so there is something to hear.
+3. Move the core into its own folder, ready to copy into another project.
+4. Sparse layer and smooth cross-fade on mode change; rules in JSON.
+5. His Bitwig samples; then VR controller tips.
+
+## Desktop and VR in one app (asked 2026-12-12, proposed, not built)
+- This app is **not VR yet**: the keys can be touched by `finger` nodes, but there is no XR rig and OpenXR is off.
+- Proposal: one project, the instrument shared, two small front ends (desktop screen UI, VR rig with controllers and in-world UI). At start, if OpenXR (`XRServer.find_interface("OpenXR")`) is initialised, set `get_viewport().use_xr = true` and load the VR one; otherwise desktop. Needs `xr/openxr/enabled` on and `xr/openxr/startup_alert` off, plus a way to force desktop.
+- Checked in 4.7.1 on the Mac: the OpenXR interface and those settings exist. Real headset detection is untested (no headset here); test on the PC.
+- 2D `CanvasLayer` UI does not show in a headset; VR needs its UI as a panel in the 3D world.
+
+## Sound direction (Tamas, 2026-12-12): the Yamaha CS-80 is the main inspiration
+Other synths may follow. Wanted: 2 oscillators, noise, filters, LFOs, ADSR, ring modulator, and a UI in that spirit (own artwork, no Yamaha branding). Small, safe steps. Desktop only until he is at his PC (about a week), then VR. The self-playing background pad is parked.
+- Layout to copy: two identical layers per note. Build one layer well, then use it twice.
+- Measured (M5 Pro, GDScript, stripped-down 2-layer voice): 14.5 ms per second of sound per voice. The full version and VR leave little room, so C++ (GDExtension) is recommended for the sound engine; **not decided**. Godot's bus effects work per bus, not per note, so they do not cover this.
+
+## Plug-in goal and C++ (2026-12-12)
+- He also wants the synth as a plug-in for Bitwig, including on Linux, besides the Godot app.
+- **Design rule:** the sound engine is plain C++ with no Godot in it. Two thin wrappers around it: a Godot GDExtension (for this app and the astronomy app, which stays GDScript) and a plug-in (CLAP first, which Bitwig supports on Linux; VST3 possible). The plug-in cannot use the Godot panel; it starts with Bitwig's own generic knobs.
+- He approved C++ and the two downloads. In `thirdparty/` (ignored by git and by Godot): godot-cpp `godot-4.5-stable` and SCons 4.11.1 (`PYTHONPATH=thirdparty/scons python3 -m SCons`). Compiler: Apple Command Line Tools, already installed. **Nothing compiled yet**; loading a 4.5-built extension in 4.7 is unproven.
+
+## First C++ test tone (2026-12-12)
+- `engine/` = plain C++ sound code (**never include Godot there**). `godot_ext/` = the Godot wrapper (`ToneStream`). `synth.gdextension` tells Godot where the compiled library is (`bin/`, not in git).
+- Build on the Mac (about 80 s the first time): `PYTHONPATH=thirdparty/scons python3 -m SCons arch=arm64 -j12`. After a fresh clone, open the project in the editor once (or run Godot with `--headless --import`) so it notices the extension.
+- Hold T in the demo for a 440 Hz sine. `test_demo.gd` checks the pitch (439.99 Hz measured). Built against godot-cpp 4.5, loads fine in Godot 4.7.1.
+- A computer without the build (PC, cloud session) needs `thirdparty/` and a build; `synth.gdextension` has only the macOS Apple-chip line so far, so Windows needs its own line.
+- Next: the same tone as a CLAP plug-in in Bitwig (ask before downloading), then the CS-80-style layer with the sweep.

@@ -32,6 +32,11 @@ const KEYBOARD_TEST_KEYS := [KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KE
 	set(value):
 		root_note = value
 		retune()
+## Moves this instrument's keys up or down whole octaves. The shared key and mode stay as they are.
+@export_range(-2, 2) var octave_shift: int = 0:
+	set(value):
+		octave_shift = clampi(value, -2, 2)
+		retune()
 ## Your recorded sounds, as: the MIDI note the sound was recorded at -> the sound (WAV or OGG). Every key uses the
 ## nearest one and plays it faster or slower to reach its note, so a few recordings (say one per octave) cover the
 ## whole instrument. Leave empty to use the built-in generated tone. For a sustained pad, switch on Loop in the
@@ -83,7 +88,7 @@ static func note_to_hz(midi_note: int) -> float:
 
 ## The MIDI note a key plays: climbs through the mode's steps, then repeats an octave higher.
 func note_for_key(key: int) -> int:
-	return MusicState.degree_to_note(root_note, mode, key)
+	return MusicState.degree_to_note(root_note + 12 * octave_shift, mode, key)
 
 
 func press(key: int, velocity: float = 1.0) -> void:
@@ -114,11 +119,12 @@ func retune() -> void:
 			var recorded_at := _nearest_sample_note(note)
 			stream = samples[recorded_at]
 			base_hz = note_to_hz(recorded_at)
-		_players[key].stream = stream
+		if _players[key].stream != stream:    # setting it again would cut a note that is being held
+			_players[key].stream = stream
 		var ratio := note_to_hz(note) / base_hz
-		if ratio < 0.01 or ratio > 4.0:
+		if ratio < 0.01 or ratio > 8.0:
 			push_warning("Key %d is out of range for its sound; add a sample nearer to it, or change root_note." % key)
-		_players[key].pitch_scale = clampf(ratio, 0.01, 4.0)
+		_players[key].pitch_scale = clampf(ratio, 0.01, 8.0)
 
 
 func _nearest_sample_note(note: int) -> int:
