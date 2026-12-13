@@ -31,6 +31,7 @@ struct Plugin {
 	std::atomic<float> knobs[synth::PARAM_COUNT];    // 0..1; read by the host's screen while audio runs
 	std::array<Move, MOVES> moves{};
 	std::atomic<unsigned> moved{ 0 }, passed{ 0 };
+	int preset = 0;    // the preset last picked, -1: not known. The knobs start as preset 0. Main thread only.
 	void *view = nullptr;
 	int32_t note_ids[128];    // the host's number for the note on each key, in case it only names that
 };
@@ -283,8 +284,9 @@ void params_flush(const clap_plugin_t *p, const clap_input_events_t *in, const c
 
 const clap_plugin_params_t PARAMS_EXT = { params_count, params_info, params_value, params_to_text, params_from_text, params_flush };
 
-// Saving the knobs inside a DAW project.
+// Saving the knobs inside a DAW project, followed by the name of the preset last picked.
 const uint32_t STATE_MARK = 0x315a5348;    // "HSZ1"
+const int NAME_SIZE = 32;
 
 bool write_all(const clap_ostream_t *stream, const void *data, uint64_t size) {
 	const char *from = static_cast<const char *>(data);
@@ -318,7 +320,11 @@ bool state_save(const clap_plugin_t *p, const clap_ostream_t *stream) {
 	for (int i = 0; i < synth::PARAM_COUNT; i++) {
 		knobs[i] = self_of(p)->knobs[i];
 	}
-	return write_all(stream, head, sizeof(head)) && write_all(stream, knobs, sizeof(knobs));
+	char name[NAME_SIZE] = {};
+	if (self_of(p)->preset >= 0) {
+		std::snprintf(name, sizeof(name), "%s", synth::PRESETS[self_of(p)->preset].name);
+	}
+	return write_all(stream, head, sizeof(head)) && write_all(stream, knobs, sizeof(knobs)) && write_all(stream, name, sizeof(name));
 }
 
 bool state_load(const clap_plugin_t *p, const clap_istream_t *stream) {
@@ -327,12 +333,25 @@ bool state_load(const clap_plugin_t *p, const clap_istream_t *stream) {
 		return false;
 	}
 	// A project saved with fewer knobs keeps the defaults for the newer ones.
-	for (uint32_t i = 0; i < head[1] && i < synth::PARAM_COUNT; i++) {
+	for (uint32_t i = 0; i < head[1]; i++) {
 		float knob;
 		if (!read_all(stream, &knob, sizeof(knob))) {
 			return false;
 		}
-		self_of(p)->knobs[i] = synth::clamp01(knob);
+		if (i < synth::PARAM_COUNT) {
+			self_of(p)->knobs[i] = synth::clamp01(knob);
+		}
+	}
+	// By name, as the list differs between builds.
+	self_of(p)->preset = -1;
+	char name[NAME_SIZE];
+	if (read_all(stream, name, sizeof(name))) {
+		name[NAME_SIZE - 1] = 0;
+		for (int i = 0; i < synth::PRESET_COUNT; i++) {
+			if (!std::strcmp(name, synth::PRESETS[i].name)) {
+				self_of(p)->preset = i;
+			}
+		}
 	}
 	return true;
 }
@@ -400,6 +419,8 @@ void record(Plugin *self, uint16_t type, int id, float value) {
 float panel_get(void *context, int id) { return static_cast<Plugin *>(context)->knobs[id]; }
 void panel_grab(void *context, int id) { record(static_cast<Plugin *>(context), CLAP_EVENT_PARAM_GESTURE_BEGIN, id, 0); }
 void panel_release(void *context, int id) { record(static_cast<Plugin *>(context), CLAP_EVENT_PARAM_GESTURE_END, id, 0); }
+int panel_preset(void *context) { return static_cast<Plugin *>(context)->preset; }
+void panel_pick(void *context, int index) { static_cast<Plugin *>(context)->preset = index; }
 void panel_turn(void *context, int id, float position) {
 	Plugin *self = static_cast<Plugin *>(context);
 	self->knobs[id] = synth::clamp01(position);
@@ -418,7 +439,7 @@ bool gui_create(const clap_plugin_t *p, const char *api, bool floating) {
 		return false;
 	}
 	if (!self->view) {
-		self->view = panel::create({ self, panel_get, panel_grab, panel_turn, panel_release });
+		self->view = panel::create({ self, panel_get, panel_grab, panel_turn, panel_release, panel_preset, panel_pick });
 	}
 	return self->view != nullptr;
 }

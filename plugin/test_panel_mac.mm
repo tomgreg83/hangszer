@@ -6,6 +6,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include "panel_layout.h"
@@ -191,11 +193,53 @@ int main(int argc, char **argv) {
 		for (NSView *part in view.subviews) {
 			if ([part isKindOfClass:[NSPopUpButton class]]) {
 				NSPopUpButton *menu = static_cast<NSPopUpButton *>(part);
-				[menu selectItemAtIndex:2];
+				[menu selectItemAtIndex:1];
 				[NSApp sendAction:menu.action to:menu.target from:menu];
 			}
 		}
 		expect("a ready-made sound changes the knobs but not the loudness", knob_at(MASTER_GAIN) == quiet && std::fabs(knob_at(LP_CUTOFF) - to_position(LP_CUTOFF, PRESETS[1].values[LP_CUTOFF])) < 1e-5, knob_at(MASTER_GAIN));
+		// The menu names the preset picked, keeps naming it, and a saved project brings it back.
+		NSPopUpButton *presets = nil;
+		for (NSView *part in view.subviews) {
+			if ([part isKindOfClass:[NSPopUpButton class]]) {
+				presets = static_cast<NSPopUpButton *>(part);
+			}
+		}
+		auto named = [&](int i) { return [presets.titleOfSelectedItem isEqualToString:@(PRESETS[i].name)]; };
+		auto pick = [&](int i) {
+			[presets selectItemAtIndex:i];
+			[NSApp sendAction:presets.action to:presets.target from:presets];
+		};
+		auto look = [&]() { [view performSelector:@selector(refresh:) withObject:nil]; };
+		look();
+		expect("the menu shows the preset picked", named(1));
+		drag(point(panel::VOLUME_GRAPH, DECAY, SUSTAIN), 0, -40);
+		look();
+		expect("...also after turning a knob", named(1));
+		const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
+		static std::string saved;
+		static size_t read_at = 0;
+		clap_ostream_t to_project = { nullptr, [](const clap_ostream_t *, const void *data, uint64_t size) -> int64_t {
+			saved.append(static_cast<const char *>(data), size);
+			return static_cast<int64_t>(size);
+		} };
+		clap_istream_t from_project = { nullptr, [](const clap_istream_t *, void *data, uint64_t size) -> int64_t {
+			const size_t take = std::min<size_t>(size, saved.size() - read_at);
+			std::memcpy(data, saved.data() + read_at, take);
+			read_at += take;
+			return static_cast<int64_t>(take);
+		} };
+		state->save(plugin, &to_project);
+		pick(3);
+		state->load(plugin, &from_project);
+		look();
+		expect("a saved project brings the name back", named(1));
+		saved.resize(8 + 4 * PARAM_COUNT);    // as saved before the name was added
+		read_at = 0;
+		const bool loaded = state->load(plugin, &from_project);
+		look();
+		expect("a project saved without a name still loads, and shows none", loaded && presets.indexOfSelectedItem == -1);
+
 		// Back to the starting sound for the picture.
 		for (NSView *part in view.subviews) {
 			if ([part isKindOfClass:[NSPopUpButton class]]) {

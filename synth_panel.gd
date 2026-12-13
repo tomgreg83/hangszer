@@ -21,6 +21,9 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	box.add_child(header)
+	var presets_label := Label.new()
+	presets_label.text = "Presets"
+	header.add_child(presets_label)
 	_presets = OptionButton.new()
 	_presets.focus_mode = Control.FOCUS_NONE    # no control may take the keyboard: A S D F ... must keep playing
 	for preset_name in synth.get_preset_names():
@@ -64,6 +67,7 @@ func save() -> void:
 	for i in synth.get_param_count():
 		var info: Dictionary = synth.get_param_info(i)
 		sound[info.section + " / " + info.name] = synth.get_param(i)
+	sound["preset"] = _presets.text    # the preset it started from
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:
 		_readout.text = "Could not save"
@@ -82,6 +86,7 @@ func load_saved() -> void:
 		var value = sound.get(info.section + " / " + info.name)
 		if value is float:    # a knob that did not exist when the sound was saved keeps its setting
 			synth.set_param(i, value)
+	_presets.select(Array(synth.get_preset_names()).find(sound.get("preset")))    # -1: shows none
 	refresh()
 	_readout.text = "Loaded"
 

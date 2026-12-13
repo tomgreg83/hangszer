@@ -10,6 +10,8 @@ struct Owner {
 	void (*grab)(void *context, int id);                    // the person takes hold of it
 	void (*turn)(void *context, int id, float position);
 	void (*release)(void *context, int id);
+	int (*preset)(void *context);                           // the preset last picked (-1: not known)
+	void (*pick)(void *context, int index);                 // the person picks one
 };
 
 void *create(const Owner &owner);

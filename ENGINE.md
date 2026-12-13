@@ -108,7 +108,8 @@ sets its own "Bend range", so set that knob after `load_preset`. Both can be cal
 **Pressure** only does something if a "Press ..." knob is above zero.
 
 **A sound designed by ear** can be kept: the demo app's Save button writes all 112 knobs to `user://my_synth.json`,
-one `"Section / Name": position` entry each, which an app can read and apply with `set_param`. The demo's sliders
+one `"Section / Name": position` entry each, which an app can read and apply with `set_param`, plus a `"preset"`
+entry with the name it started from. The demo's sliders
 only cover the sources, filters, sweep and volume of layer 1.
 
 ## 4. What changes a sounding note

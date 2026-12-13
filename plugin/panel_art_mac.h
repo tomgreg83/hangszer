@@ -208,8 +208,9 @@ inline Art paint(const panel::Layout &layout) {
 	}
 	text(@"1+2", MARGIN - 7, HEADER + 2 * ROW + SHARED_ROW + SECTION_TITLE + 22, 30, 11, NSFontWeightHeavy, colour(0xC4C8D1));
 
-	// The raised button the ready-made sounds menu sits on. (The view puts the menu itself on top.)
+	// The raised button the preset menu sits on, and its label. (The view puts the menu itself on top.)
 	const NSRect button = NSMakeRect(layout.width - MARGIN - 180, 9, 180, 26);
+	text(@"PRESETS", button.origin.x - 72, 15, 66, 11, NSFontWeightHeavy, colour(0xC4C8D1));
 	NSBezierPath *cap = [NSBezierPath bezierPathWithRoundedRect:button xRadius:3 yRadius:3];
 	[NSGraphicsContext saveGraphicsState];
 	cast_shadow(2, 4, 0.65);

@@ -240,6 +240,14 @@ func _init() -> void:
 		panel.load_saved()
 		expect("...including the knobs without sliders", is_equal_approx(synth.get_param(38), hidden))
 		expect("Save then Load brings back the sound", is_equal_approx(synth.get_param(7), 0.25) and is_equal_approx(sliders[7].value, 0.25))
+		var names: PackedStringArray = synth.get_preset_names()
+		panel._presets.select(1)
+		panel._on_preset(1)
+		panel.save()
+		panel._presets.select(3)
+		panel._on_preset(3)
+		panel.load_saved()
+		expect("the preset's name is shown, and saved with the sound", panel._presets.text == names[1], panel._presets.text)
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(panel.save_path))
 
 		# Layout: nothing on top of anything else, at the default size and others.

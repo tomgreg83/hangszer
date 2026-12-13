@@ -705,7 +705,7 @@ int main(int argc, char **argv) {
 	run(plugin, 0.01);
 	clap_ostream_t out = { nullptr, write_some };
 	clap_istream_t in = { nullptr, read_some };
-	expect("the knobs can be saved", state->save(plugin, &out) && saved.size() == 8 + 4 * synth::PARAM_COUNT, saved.size());
+	expect("the knobs can be saved", state->save(plugin, &out) && saved.size() == 8 + 4 * synth::PARAM_COUNT + 32, saved.size());
 	preset("Pure sine");
 	run(plugin, 0.01);
 	double value = 0;

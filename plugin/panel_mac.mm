@@ -39,14 +39,14 @@ using panel_art::colour;
 		backdrop = art.backdrop;
 		thumb = art.thumb;
 		self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-		sounds = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(made.width - panel::MARGIN - 180, 9, 180, 26) pullsDown:YES];
-		[sounds addItemWithTitle:@"Ready-made sounds"];    // the title of a pull-down menu
+		sounds = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(made.width - panel::MARGIN - 180, 9, 180, 26) pullsDown:NO];    // shows the preset picked
 		for (const synth::Preset &preset : synth::PRESETS) {
 			[sounds addItemWithTitle:@(preset.name)];
 		}
 		sounds.bordered = NO;    // the button itself is painted on the backdrop
 		sounds.target = self;
 		sounds.action = @selector(choose:);
+		[self showPreset];
 		[self addSubview:sounds];
 	}
 	return self;
@@ -56,10 +56,11 @@ using panel_art::colour;
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 
 - (void)choose:(NSPopUpButton *)menu {
-	const NSInteger index = menu.indexOfSelectedItem - 1;
+	const NSInteger index = menu.indexOfSelectedItem;
 	if (index < 0 || index >= synth::PRESET_COUNT) {
 		return;
 	}
+	owner.pick(owner.context, static_cast<int>(index));
 	for (int i = 0; i < synth::PARAM_COUNT; i++) {
 		if (i == synth::MASTER_GAIN) {
 			continue;    // the loudness stays where it was set
@@ -71,7 +72,15 @@ using panel_art::colour;
 	self.needsDisplay = YES;
 }
 
-- (void)refresh:(NSTimer *)t {    // follows automation and knobs moved in the host
+- (void)showPreset {
+	const NSInteger index = owner.preset(owner.context);
+	if (sounds.indexOfSelectedItem != index) {
+		[sounds selectItemAtIndex:index];
+	}
+}
+
+- (void)refresh:(NSTimer *)t {    // follows automation, knobs moved in the host and a project being loaded
+	[self showPreset];
 	self.needsDisplay = YES;
 }
 
