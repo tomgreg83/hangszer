@@ -131,3 +131,11 @@ Other synths may follow. Wanted: 2 oscillators, noise, filters, LFOs, ADSR, ring
 - Plug-in panel: **round knobs, not sliders** (his call), two rows (one per layer) in coloured sections, Volume and Sweep graphs (display only, not draggable), ready-made sounds menu, drag up/down, double-click resets, Shift-drag fine. 1064 x 412. `plugin/panel_layout.h` is plain C++; `panel_mac.mm` draws it (Mac only: Windows and Linux need their own drawing file).
 - `sh plugin/build_mac.sh install` runs both tests; the panel test opens no window and saves a picture to `bin/panel.png`.
 - Sound and panel are **not yet judged by him**. Next candidates: ring modulator, brightness from how hard a key is hit, key pressure (needs MIDI keyboard or VR), draggable graphs.
+
+## Foundation from the CS-80 owner's manual (2026-12-13)
+- Manual (Yamaha's, official): `thirdparty/reference/cs80/`, never committed. Signal diagram p. 41, filter and envelope p. 33-35, factory patch charts p. 28-30, time ranges p. 49. No circuit values or filter frequencies, so sound is judged by ear. No trusted service manual found.
+- **63 knobs.** Added: filters follow the keyboard (measured from middle C), hit speed and key pressure change brightness and loudness per layer, note spread (each new note a little different), master brightness and resonance, pitch wheel range. The **sine now skips the filters**, as on the CS-80.
+- The plug-in also takes pitch wheel, sustain pedal, channel and per-note pressure (MIDI, and Bitwig's note expressions) and per-note tuning. Godot uses hit speed only.
+- Panel is now 1286 x 476. The Volume and Sweep graphs have **points to drag** (his ask: graphs he cannot edit are pointless); they and the knobs read the same settings. Double-click a point resets it, Shift-drag is fine. Shapes and drag points come from `graph_points` in `panel_layout.h`.
+- **He is not worried about older saved sounds at this stage**: do not add compatibility code for them. Old projects still open; new knobs keep whatever they are at.
+- **Not yet judged by him.** Next, in order: ring modulator and note gliding; then more LFO shapes, pitch settings in fifths, tremolo, brightness/level balance across the keyboard.

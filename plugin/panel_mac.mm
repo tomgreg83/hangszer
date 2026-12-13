@@ -1,4 +1,5 @@
-// The plug-in's panel on a Mac: round knobs in two rows. Drag up or down to turn, double-click to put a knob back.
+// The plug-in's panel on a Mac: round knobs in two rows, and graphs with points to drag. Drag a knob up or down to turn
+// it, double-click a knob or a point to put it back.
 #import <Cocoa/Cocoa.h>
 
 #include <cmath>
@@ -11,8 +12,10 @@
 @public
 	panel::Owner owner;
 	panel::Layout layout;
-	int held;    // index of the knob being dragged, or -1
-	float grabbedAt, grabbedValue;
+	// What is being dragged: the knob moved sideways and the one moved up and down (-1: none).
+	int dragged[2];
+	float perPoint[2], startValue[2];    // how far they turn per point of mouse movement, and from where
+	NSPoint grabbedAt;
 	NSPopUpButton *sounds;
 	NSTimer *timer;
 }
@@ -37,7 +40,7 @@ static void write(NSString *text, CGFloat x, CGFloat y, CGFloat width, CGFloat s
 	if (self) {
 		owner = who;
 		layout = made;
-		held = -1;
+		dragged[0] = dragged[1] = -1;
 		self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
 		sounds = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(made.width - panel::MARGIN - 180, 9, 180, 26) pullsDown:YES];
 		[sounds addItemWithTitle:@"Ready-made sounds"];    // the title of a pull-down menu
@@ -80,12 +83,12 @@ static void write(NSString *text, CGFloat x, CGFloat y, CGFloat width, CGFloat s
 		const CGFloat y = HEADER + r * ROW;
 		[colour(0xFFFFFF, 0.07) setFill];
 		NSRectFillUsingOperation(NSMakeRect(MARGIN, y - 6, layout.width - 2 * MARGIN, 1), NSCompositingOperationSourceOver);
-		write(r == 0 ? @"1" : @"2", MARGIN - 4, y + SECTION_TITLE + CELL_H - 14, 22, 20, NSFontWeightBold, colour(0x8A8F99));
+		write(r == 0 ? @"1" : @"2", MARGIN - 4, y + SECTION_TITLE + CELL_H + GRAPH_EXTRA / 2 - 14, 22, 20, NSFontWeightBold, colour(0x8A8F99));
 	}
 	for (const Section &section : layout.sections) {
 		write(@(section.title), section.x, section.y, section.width, 10, NSFontWeightSemibold, colour(section.colour));
 		[colour(section.colour, 0.08) setFill];
-		[[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(section.x + 1, section.y + SECTION_TITLE - 3, section.width - 2, 2 * CELL_H + 6) xRadius:6 yRadius:6] fill];
+		[[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(section.x + 1, section.y + SECTION_TITLE - 3, section.width - 2, 2 * CELL_H + GRAPH_EXTRA + 6) xRadius:6 yRadius:6] fill];
 		if (section.graph != NONE) {
 			[self drawGraph:section];
 		}
@@ -100,7 +103,8 @@ static void write(NSString *text, CGFloat x, CGFloat y, CGFloat width, CGFloat s
 	const NSPoint centre = NSMakePoint(control.x + panel::CELL_W / 2, control.y + 22);
 	// The ring runs from bottom left, over the top, to bottom right. (This view counts y downwards, so do the angles.)
 	const CGFloat first = 135, span = 270;
-	const CGFloat from = control.id == synth::OCTAVE_2 ? 0.5 : 0.0;    // "no change" is in the middle for the octave
+	const bool two_way = control.id == synth::OCTAVE_2 || control.id == synth::BRILLIANCE;
+	const CGFloat from = two_way ? 0.5 : 0.0;    // "no change" is in the middle for these
 	auto arc = [&](CGFloat a, CGFloat b, NSColor *ink) {
 		NSBezierPath *path = [NSBezierPath bezierPath];
 		[path appendBezierPathWithArcWithCenter:centre radius:18 startAngle:first + span * a endAngle:first + span * b clockwise:NO];
@@ -132,10 +136,12 @@ static void write(NSString *text, CGFloat x, CGFloat y, CGFloat width, CGFloat s
 
 - (void)drawGraph:(const panel::Section &)section {
 	using namespace panel;
-	const NSRect box = NSMakeRect(section.x + 9, section.y + SECTION_TITLE + 6, section.width - 18, CELL_H - 18);
+	const Box at = graph_box(section);
+	const NSRect box = NSMakeRect(at.x, at.y, at.width, at.height);
 	[colour(0x0E0F12) setFill];
 	[[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(box, -4, -3) xRadius:4 yRadius:4] fill];
-	const std::vector<GraphPoint> points = graph_points(section.graph, section.layer, [&](int id) { return owner.get(owner.context, id); });
+	std::vector<GraphHandle> handles;
+	const std::vector<GraphPoint> points = graph_points(section.graph, section.layer, [&](int id) { return owner.get(owner.context, id); }, &handles);
 	auto place = [&](const GraphPoint &p) { return NSMakePoint(box.origin.x + p.x * box.size.width, NSMaxY(box) - p.y * box.size.height); };
 	const CGFloat floor = section.graph == SWEEP_GRAPH ? NSMidY(box) : NSMaxY(box);
 	if (section.graph == SWEEP_GRAPH) {    // where the cut-off sliders are
@@ -162,6 +168,17 @@ static void write(NSString *text, CGFloat x, CGFloat y, CGFloat width, CGFloat s
 	line.lineWidth = 1.5;
 	line.lineJoinStyle = NSLineJoinStyleRound;
 	[line stroke];
+	for (const GraphHandle &handle : handles) {
+		const NSPoint centre = place(handle.at);
+		const bool holding = (dragged[0] >= 0 || dragged[1] >= 0) && dragged[0] == handle.x_id && dragged[1] == handle.y_id;
+		const CGFloat r = holding ? 5.5 : 4;
+		NSBezierPath *dot = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(centre.x - r, centre.y - r, 2 * r, 2 * r)];
+		[(holding ? colour(0xEDEAE3) : colour(0x0E0F12)) setFill];
+		[dot fill];
+		dot.lineWidth = 1.5;
+		[colour(0xEDEAE3) setStroke];
+		[dot stroke];
+	}
 }
 
 - (int)knobAt:(NSPoint)point {
@@ -174,41 +191,89 @@ static void write(NSString *text, CGFloat x, CGFloat y, CGFloat width, CGFloat s
 	return -1;
 }
 
+// The graph point nearest to the mouse, if one is close enough to take hold of.
+- (BOOL)handleAt:(NSPoint)point into:(panel::GraphHandle &)found box:(panel::Box &)foundBox {
+	CGFloat nearest = 11;
+	BOOL any = NO;
+	for (const panel::Section &section : layout.sections) {
+		if (section.graph == panel::NONE) {
+			continue;
+		}
+		const panel::Box box = panel::graph_box(section);
+		std::vector<panel::GraphHandle> handles;
+		panel::graph_points(section.graph, section.layer, [&](int id) { return owner.get(owner.context, id); }, &handles);
+		for (const panel::GraphHandle &handle : handles) {
+			const CGFloat away = std::hypot(point.x - (box.x + handle.at.x * box.width), point.y - (box.y + (1 - handle.at.y) * box.height));
+			if (away < nearest) {
+				nearest = away;
+				found = handle;
+				foundBox = box;
+				any = YES;
+			}
+		}
+	}
+	return any;
+}
+
 - (void)mouseDown:(NSEvent *)event {
 	const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+	panel::GraphHandle handle;
+	panel::Box box;
 	const int knob = [self knobAt:point];
-	if (knob < 0) {
+	if (knob >= 0) {    // a knob only goes up and down: 180 points of dragging is its whole range
+		dragged[0] = -1;
+		dragged[1] = layout.controls[knob].id;
+		perPoint[0] = 0;
+		perPoint[1] = 1.0f / 180.0f;
+	} else if ([self handleAt:point into:handle box:box]) {    // a graph point stays under the mouse
+		dragged[0] = handle.x_id;
+		dragged[1] = handle.y_id;
+		perPoint[0] = handle.per_x / box.width;
+		perPoint[1] = handle.per_y / box.height;
+	} else {
 		return;
 	}
-	const int id = layout.controls[knob].id;
-	owner.grab(owner.context, id);
+	grabbedAt = point;
+	for (int axis = 0; axis < 2; axis++) {
+		const int id = dragged[axis];
+		if (id >= 0) {
+			owner.grab(owner.context, id);
+			if (event.clickCount == 2) {
+				owner.turn(owner.context, id, synth::default_position(id));
+			}
+			startValue[axis] = owner.get(owner.context, id);
+		}
+	}
 	if (event.clickCount == 2) {
-		owner.turn(owner.context, id, synth::default_position(id));
-		owner.release(owner.context, id);
-	} else {
-		held = knob;
-		grabbedAt = point.y;
-		grabbedValue = owner.get(owner.context, id);
+		[self letGo];
 	}
 	self.needsDisplay = YES;
 }
 
 - (void)mouseDragged:(NSEvent *)event {
-	if (held < 0) {
-		return;
-	}
 	const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
 	const float fine = (event.modifierFlags & NSEventModifierFlagShift) ? 0.2f : 1.0f;    // Shift: fine adjustment
-	const float moved = (grabbedAt - point.y) / 180.0f * fine;    // 180 points of dragging is the whole range
-	owner.turn(owner.context, layout.controls[held].id, synth::clamp01(grabbedValue + moved));
+	const float moved[2] = { float(point.x - grabbedAt.x), float(grabbedAt.y - point.y) };
+	for (int axis = 0; axis < 2; axis++) {
+		if (dragged[axis] >= 0) {
+			owner.turn(owner.context, dragged[axis], synth::clamp01(startValue[axis] + moved[axis] * perPoint[axis] * fine));
+		}
+	}
+	self.needsDisplay = YES;
+}
+
+- (void)letGo {
+	for (int &id : dragged) {
+		if (id >= 0) {
+			owner.release(owner.context, id);
+			id = -1;
+		}
+	}
 	self.needsDisplay = YES;
 }
 
 - (void)mouseUp:(NSEvent *)event {
-	if (held >= 0) {
-		owner.release(owner.context, layout.controls[held].id);
-		held = -1;
-	}
+	[self letGo];
 }
 
 @end

@@ -6,7 +6,8 @@
 #include "params.h"
 
 // A two-layer synth in the spirit of the big 70s polysynths. Each note has two layers, each with:
-// saw + square + sine + noise -> high-pass -> low-pass (both resonant) -> volume, with a sweep that moves both filters.
+// saw + square + noise -> high-pass -> low-pass (both resonant), then the sine joins, then volume. A sweep moves both
+// filters, they follow the keyboard, and how hard a key is hit and pressed changes brightness and loudness.
 // Slow oscillators (LFOs) keep the sound moving, and a stereo chorus widens the whole thing.
 namespace synth {
 
@@ -81,31 +82,34 @@ public:
 				v.layer[l].sweep = value[l * LAYER_SIZE + SWEEP_START];
 				v.layer[l].phase = random(v) * 0.5f + 0.5f;    // the two layers never start in step
 				v.layer[l].wobble = random(v) * 0.5f + 0.5f;
+				v.layer[l].off_pitch = random(v);    // no two notes are built quite alike
+				v.layer[l].off_cut = random(v);
 			}
 		}
 		v.active = true;
 		v.released = false;
+		v.pedalled = false;
 		v.id = id;
 		v.age = ++counter;
-		v.hz = note_to_hz(note);
-		v.gain = 0.3f + 0.7f * clamp01(velocity);
+		v.velocity = clamp01(velocity);
+		v.own_pressure = 0.0f;
+		v.tuning_to = v.tuning = 0.0f;
+		set_pitch(v, note);
 		for (Layer &layer : v.layer) {
 			layer.stage = ATTACKING;
 			layer.sweep_rising = true;
 		}
 	}
 
-	// An id below 0 lets everything go.
-	void note_off(int id) {
+	// An id below 0 lets everything go. With the pedal down a note keeps sounding, unless `at_once` says otherwise.
+	void note_off(int id, bool at_once = false) {
 		for (Voice &v : voices) {
 			if (v.active && (id < 0 || v.id == id)) {
-				for (Layer &layer : v.layer) {
-					if (layer.stage != DONE) {
-						layer.stage = RELEASING;
-						layer.sweep_rising = false;
-					}
+				if (sustain && id >= 0 && !at_once) {
+					v.pedalled = true;
+				} else {
+					release(v);
 				}
-				v.released = true;
 			}
 		}
 	}
@@ -114,7 +118,45 @@ public:
 	void move_note(int id, int note) {
 		for (Voice &v : voices) {
 			if (v.active && v.id == id && !v.released) {
-				v.hz = note_to_hz(note);
+				set_pitch(v, note);
+			}
+		}
+	}
+
+	// How hard a held key is pressed, 0..1. An id below 0 is the pressure of the whole keyboard.
+	void set_pressure(int id, float to) {
+		if (id < 0) {
+			shared_pressure = clamp01(to);
+			return;
+		}
+		for (Voice &v : voices) {
+			if (v.active && v.id == id) {
+				v.own_pressure = clamp01(to);
+			}
+		}
+	}
+
+	// Bends one note (an id below 0: every sounding note) by this many semitones.
+	void set_tuning(int id, float semitones) {
+		for (Voice &v : voices) {
+			if (v.active && (id < 0 || v.id == id)) {
+				v.tuning_to = semitones;
+			}
+		}
+	}
+
+	// The pitch wheel, -1..1. The "Bend range" control says how far that is.
+	void set_wheel(float to) { wheel_to = std::fmax(-1.0f, std::fmin(to, 1.0f)); }
+
+	// The sustain pedal.
+	void set_sustain(bool down) {
+		sustain = down;
+		if (down) {
+			return;
+		}
+		for (Voice &v : voices) {
+			if (v.active && v.pedalled) {
+				release(v);
 			}
 		}
 	}
@@ -122,6 +164,8 @@ public:
 	void reset() {
 		voices = {};
 		delay = {};
+		sustain = false;
+		shared_pressure = wheel = wheel_to = 0.0f;
 	}
 
 	// One moment of sound, left and right.
@@ -134,6 +178,7 @@ public:
 		advance(pwm_phase[0], value[PWM_SPEED]);
 		advance(pwm_phase[1], value[PWM_SPEED_2]);
 		lfo = std::sin(lfo_phase * TURN);
+		wheel += (wheel_to - wheel) * finger_smoothing;
 		float sum = 0.0f;
 		for (Voice &v : voices) {
 			if (v.active) {
@@ -154,6 +199,7 @@ private:
 	struct Layer {
 		bool sweep_rising = false;
 		float phase = 0.0f, wobble = 0.0f, level = 0.0f, sweep = 0.0f;
+		float off_pitch = 0.0f, off_cut = 0.0f;    // -1..1: how this note differs from the others
 		Stage stage = ATTACKING;
 		Filter high, low;
 	};
@@ -161,16 +207,22 @@ private:
 	struct Voice {
 		bool active = false;
 		bool released = false;
+		bool pedalled = false;    // the key is up, the pedal holds it
 		int id = 0;
 		uint32_t age = 0;
 		uint32_t noise = 1;
-		float hz = 440.0f, gain = 1.0f;
+		float hz = 440.0f, velocity = 1.0f;
+		float octaves_from_c = 0.0f;    // the key's distance from middle C
+		float own_pressure = 0.0f, pressure = 0.0f;
+		float tuning_to = 0.0f, tuning = 0.0f;    // semitones
 		Layer layer[LAYERS];
 	};
 
 	std::array<Voice, VOICES> voices{};
 	float target[PARAM_COUNT], position[PARAM_COUNT], value[PARAM_COUNT];
-	float sample_rate = 44100.0f, smoothing = 0.1f;
+	float sample_rate = 44100.0f, smoothing = 0.1f, finger_smoothing = 0.01f;
+	float wheel = 0.0f, wheel_to = 0.0f, shared_pressure = 0.0f;
+	bool sustain = false;
 	float decay_step[LAYERS] = {}, release_step[LAYERS] = {}, settle_step[LAYERS] = {}, fall_step[LAYERS] = {};
 	float lfo_phase = 0, lfo = 0, chorus_phase = 0;
 	float pwm_phase[LAYERS] = {};
@@ -186,6 +238,7 @@ private:
 			value[i] = to_value(i, position[i]);
 		}
 		smoothing = 1.0f - std::exp(-CONTROL_EVERY / (0.008f * sample_rate));
+		finger_smoothing = 1.0f - std::exp(-1.0f / (0.008f * sample_rate));
 		auto step = [&](float seconds) { return 1.0f - std::exp(-4.6f / (seconds * sample_rate)); };
 		for (int l = 0; l < LAYERS; l++) {
 			const int at = l * LAYER_SIZE;
@@ -194,6 +247,22 @@ private:
 			settle_step[l] = step(value[at + SWEEP_DECAY]);
 			fall_step[l] = step(value[at + SWEEP_RELEASE]);
 		}
+	}
+
+	static void set_pitch(Voice &v, int note) {
+		v.hz = note_to_hz(note);
+		v.octaves_from_c = (note - 60) / 12.0f;
+	}
+
+	static void release(Voice &v) {
+		for (Layer &layer : v.layer) {
+			if (layer.stage != DONE) {
+				layer.stage = RELEASING;
+				layer.sweep_rising = false;
+			}
+		}
+		v.released = true;
+		v.pedalled = false;
 	}
 
 	Voice &pick(int id) {
@@ -230,21 +299,26 @@ private:
 	float render(Voice &v) {
 		float sum = 0.0f;
 		bool alive = false;
-		const float vibrato = std::exp2(lfo * value[LFO_PITCH] / 1200.0f);
+		v.pressure += (std::fmax(v.own_pressure, shared_pressure) - v.pressure) * finger_smoothing;
+		v.tuning += (v.tuning_to - v.tuning) * finger_smoothing;
+		const float bend = (wheel * value[BEND_RANGE] + v.tuning) / 12.0f;    // octaves
+		const float pitch = v.hz * std::exp2(bend + lfo * value[LFO_PITCH] / 1200.0f);
 		const float second = std::exp2(value[OCTAVE_2] + value[DETUNE] / 1200.0f);
 		for (int l = 0; l < LAYERS; l++) {
 			if (v.layer[l].stage != DONE) {
-				sum += render_layer(v, l, v.hz * vibrato * (l == 0 ? 1.0f : second));
+				const float off = std::exp2(v.layer[l].off_pitch * value[SPREAD] * 10.0f / 1200.0f);    // up to 10 cents
+				sum += render_layer(v, l, pitch * off * (l == 0 ? 1.0f : second), v.octaves_from_c + bend);
 				alive = alive || v.layer[l].stage != DONE;
 			}
 		}
 		v.active = alive;
-		return sum * v.gain * (1.0f - value[LFO_VOLUME] * (0.5f + 0.5f * lfo));
+		return sum * (1.0f - value[LFO_VOLUME] * (0.5f + 0.5f * lfo));
 	}
 
-	float render_layer(Voice &v, int l, float hz) {
+	float render_layer(Voice &v, int l, float hz, float key_octaves) {
 		Layer &layer = v.layer[l];
 		const float *knob = value + l * LAYER_SIZE;    // this layer's controls
+		const float *touch = value + HIT_BRIGHT + l * TOUCH_SIZE;    // hit bright, hit loud, press bright, press loud
 		// Volume.
 		if (layer.stage == ATTACKING) {
 			layer.level += 1.0f / (knob[ATTACK] * sample_rate);
@@ -289,14 +363,19 @@ private:
 		const float square = (layer.phase < width ? 1.0f : -1.0f) + blep(layer.phase, step) - blep(falling, step);
 		const float sine = std::sin(layer.phase * TURN);
 		const float noise = random(v);
-		const float source = saw * knob[SAW] + square * knob[SQUARE] + sine * knob[SINE] + noise * knob[NOISE];
+		const float source = saw * knob[SAW] + square * knob[SQUARE] + noise * knob[NOISE];    // the sine skips the filters
 		// Filters.
-		const float multiply = std::exp2(layer.sweep + lfo * value[LFO_FILTER]);
+		const float hit = touch[HIT_BRIGHT - HIT_BRIGHT] * (v.velocity - 0.75f);    // a medium hit changes nothing
+		const float press = touch[PRESS_BRIGHT - HIT_BRIGHT] * v.pressure;
+		const float multiply = std::exp2(layer.sweep + lfo * value[LFO_FILTER] + value[BRILLIANCE] + key_octaves * value[KEY_FOLLOW] + hit + press
+				+ layer.off_cut * value[SPREAD] * 0.3f);
 		auto g = [&](float cut) { return std::tan(3.14159265f * std::fmax(10.0f, std::fmin(cut * multiply, 0.45f * sample_rate)) / sample_rate); };
 		float low, high, unused;
-		layer.high.step(source, g(knob[HP_CUTOFF]), 2.0f - 1.9f * knob[HP_RESONANCE], unused, high);
-		layer.low.step(high, g(knob[LP_CUTOFF]), 2.0f - 1.9f * knob[LP_RESONANCE], low, unused);
-		return low * layer.level * knob[VOLUME];
+		auto damping = [&](float resonance) { return 2.0f - 1.9f * std::fmin(resonance + value[RESONANCE], 1.0f); };
+		layer.high.step(source, g(knob[HP_CUTOFF]), damping(knob[HP_RESONANCE]), unused, high);
+		layer.low.step(high, g(knob[LP_CUTOFF]), damping(knob[LP_RESONANCE]), low, unused);
+		const float loud = (1.0f - touch[HIT_LOUD - HIT_BRIGHT] * (1.0f - v.velocity)) * (1.0f + touch[PRESS_LOUD - HIT_BRIGHT] * v.pressure);
+		return (low + sine * knob[SINE]) * layer.level * loud * knob[VOLUME];
 	}
 
 	// A copy of the sound, a few milliseconds late, with the delay swaying differently left and right.

@@ -173,7 +173,7 @@ func _init() -> void:
 			key_event(k, false)
 
 		var sliders: Array = panel._sliders
-		expect("a slider for every layer 1 knob", sliders.size() == 19 and synth.get_param_count() == 50, str(sliders.size()))
+		expect("a slider for every layer 1 knob", sliders.size() == 19 and synth.get_param_count() == 63, str(sliders.size()))
 		expect("no control takes the keyboard", sliders.all(func(x): return x.focus_mode == Control.FOCUS_NONE) and panel._presets.focus_mode == Control.FOCUS_NONE)
 		sliders[7].value = 0.25
 		expect("moving a slider turns the knob", is_equal_approx(synth.get_param(7), 0.25))

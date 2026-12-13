@@ -118,6 +118,65 @@ int main(int argc, char **argv) {
 				told.size() == 3 && told[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && told[1].type == CLAP_EVENT_PARAM_VALUE && told[1].id == saw.id && told[1].value == 0.0 && told[2].type == CLAP_EVENT_PARAM_GESTURE_END,
 				told.size());
 
+		// The points on the graphs. Where is a given one on the panel now?
+		auto knob_at = [&](int id) {
+			double v = 0;
+			params->get_value(plugin, id, &v);
+			return static_cast<float>(v);
+		};
+		auto point = [&](panel::GraphKind kind, int x_id, int y_id) {
+			for (const panel::Section &section : layout.sections) {
+				std::vector<panel::GraphHandle> handles;
+				const panel::Box box = panel::graph_box(section);
+				if (section.graph == kind) {
+					panel::graph_points(kind, section.layer, knob_at, &handles);
+				}
+				for (const panel::GraphHandle &h : handles) {
+					if (h.x_id == x_id && h.y_id == y_id) {
+						return NSMakePoint(box.x + h.at.x * box.width, box.y + (1 - h.at.y) * box.height);
+					}
+				}
+			}
+			return NSMakePoint(-100, -100);
+		};
+		auto drag = [&](NSPoint from, float right, float down) {
+			[view mouseDown:mouse(NSEventTypeLeftMouseDown, view, from.x, from.y)];
+			[view mouseDragged:mouse(NSEventTypeLeftMouseDragged, view, from.x + right, from.y + down)];
+			[view mouseUp:mouse(NSEventTypeLeftMouseUp, view, from.x + right, from.y + down)];
+		};
+		using namespace synth;
+		told.clear();
+		NSPoint from = point(panel::VOLUME_GRAPH, DECAY, SUSTAIN);
+		const float decay = knob_at(DECAY), sustain = knob_at(SUSTAIN);
+		drag(from, 10, 20);
+		params->flush(plugin, &in, &out);
+		NSPoint now = point(panel::VOLUME_GRAPH, DECAY, SUSTAIN);
+		expect("dragging the sustain point right and down turns decay up and sustain down", knob_at(DECAY) > decay && knob_at(SUSTAIN) < sustain, knob_at(SUSTAIN));
+		expect("...and the point stays under the mouse", std::fabs(now.x - from.x - 10) < 0.5 && std::fabs(now.y - from.y - 20) < 0.5, now.x - from.x);
+		int grabs = 0, releases = 0;
+		for (const Told &t : told) {
+			grabs += t.type == CLAP_EVENT_PARAM_GESTURE_BEGIN;
+			releases += t.type == CLAP_EVENT_PARAM_GESTURE_END;
+		}
+		expect("the host is told about both knobs", grabs == 2 && releases == 2, told.size());
+
+		const float attack = knob_at(ATTACK_2), other = knob_at(ATTACK);
+		drag(point(panel::VOLUME_GRAPH, ATTACK_2, -1), 8, 30);
+		expect("layer 2's graph turns layer 2's knob", knob_at(ATTACK_2) > attack && knob_at(ATTACK) == other, knob_at(ATTACK_2));
+
+		const float peak = knob_at(SWEEP_PEAK), rise = knob_at(SWEEP_ATTACK);
+		drag(point(panel::SWEEP_GRAPH, SWEEP_ATTACK, SWEEP_PEAK), -10, -6);
+		expect("dragging the sweep's peak turns peak and rise", knob_at(SWEEP_PEAK) > peak && knob_at(SWEEP_ATTACK) < rise, knob_at(SWEEP_PEAK));
+		drag(point(panel::SWEEP_GRAPH, -1, SWEEP_START), 0, 200);
+		expect("dragging its first point down turns Start all the way down", knob_at(SWEEP_START) == 0, knob_at(SWEEP_START));
+		const float fall = knob_at(SWEEP_RELEASE);
+		drag(point(panel::SWEEP_GRAPH, SWEEP_RELEASE, SWEEP_START), 10, 0);
+		expect("dragging its last point sideways turns Fall", knob_at(SWEEP_RELEASE) > fall, knob_at(SWEEP_RELEASE));
+
+		picture = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+		[view cacheDisplayInRect:view.bounds toBitmapImageRep:picture];
+		[[picture representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"bin/panel_dragged.png" atomically:YES];
+
 		gui->hide(plugin);
 		gui->destroy(plugin);
 		expect("closing the panel removes it", parent.subviews.count == 0);

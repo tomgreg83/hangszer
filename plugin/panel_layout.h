@@ -6,14 +6,15 @@
 
 // Where everything sits on the plug-in's panel. Plain C++, so a Windows or Linux panel can use the same layout.
 // Two rows, one per layer, each split into sections of round knobs, two lines high. The sections with a graph have
-// it on the upper line. The controls both layers share sit at the right-hand end.
+// it on the upper line. Each row ends with what your touch does to that layer, then the controls both layers share.
 namespace panel {
 
 inline constexpr float MARGIN = 16, HEADER = 44, ROW_LABEL = 26, GAP = 12;
 inline constexpr float CELL_W = 52, CELL_H = 74, SECTION_TITLE = 20;
-inline constexpr float ROW = SECTION_TITLE + 2 * CELL_H + 16;
+inline constexpr float GRAPH_EXTRA = 32;    // added height, so the graphs have room to be dragged in
+inline constexpr float ROW = SECTION_TITLE + 2 * CELL_H + GRAPH_EXTRA + 16;
 
-enum GraphKind { NONE, VOLUME_GRAPH, SWEEP_GRAPH };    // a picture of the shape, drawn above the knobs
+enum GraphKind { NONE, VOLUME_GRAPH, SWEEP_GRAPH };    // the shape, drawn above the knobs, with points to drag
 
 struct Control {
 	int id;
@@ -40,20 +41,23 @@ inline Layout make_layout() {
 	using namespace synth;
 	struct Item { int id; const char *label; int column, line; };
 	struct Group { const char *title; int colour; int columns; std::vector<Item> items; GraphKind graph = NONE; int at = 0; };
-	const int SOURCE = 0xE8B060, PULSE = 0xC9C46A, FILTER = 0x62C4B6, SWEEP = 0xE07A86, LOUD = 0xA898E0, SHARED = 0x7FB2E8;
-	auto layer = [&](int at, int pwm_speed, int pwm_depth) {
+	const int SOURCE = 0xE8B060, PULSE = 0xC9C46A, FILTER = 0x62C4B6, SWEEP = 0xE07A86, LOUD = 0xA898E0, TOUCH = 0x8FD07C, SHARED = 0x7FB2E8;
+	auto layer = [&](int at, int pwm_speed, int pwm_depth, int touch) {
 		return std::vector<Group>{
 			{ "SOURCE", SOURCE, 3, { { at + SAW, "Saw", 0, 0 }, { at + SQUARE, "Square", 1, 0 }, { at + SINE, "Sine", 2, 0 }, { at + NOISE, "Noise", 0, 1 }, { at + PULSE_WIDTH, "Width", 1, 1 } } },
 			{ "PWM", PULSE, 1, { { pwm_speed, "Speed", 0, 0 }, { pwm_depth, "Depth", 0, 1 } } },
 			{ "FILTER", FILTER, 2, { { at + LP_CUTOFF, "Lo cut", 0, 0 }, { at + LP_RESONANCE, "Lo reso", 1, 0 }, { at + HP_CUTOFF, "Hi cut", 0, 1 }, { at + HP_RESONANCE, "Hi reso", 1, 1 } } },
 			{ "SWEEP", SWEEP, 5, { { at + SWEEP_START, "Start", 0, 1 }, { at + SWEEP_PEAK, "Peak", 1, 1 }, { at + SWEEP_ATTACK, "Rise", 2, 1 }, { at + SWEEP_DECAY, "Settle", 3, 1 }, { at + SWEEP_RELEASE, "Fall", 4, 1 } }, SWEEP_GRAPH, at },
 			{ "VOLUME", LOUD, 5, { { at + ATTACK, "Attack", 0, 1 }, { at + DECAY, "Decay", 1, 1 }, { at + SUSTAIN, "Sustain", 2, 1 }, { at + RELEASE, "Release", 3, 1 }, { at + VOLUME, "Level", 4, 1 } }, VOLUME_GRAPH, at },
+			{ "TOUCH", TOUCH, 2, { { touch + HIT_BRIGHT, "Hit tone", 0, 0 }, { touch + HIT_LOUD, "Hit loud", 0, 1 }, { touch + PRESS_BRIGHT, "Press tone", 1, 0 }, { touch + PRESS_LOUD, "Press loud", 1, 1 } } },
 		};
 	};
-	std::vector<Group> rows[2] = { layer(0, PWM_SPEED, PWM_DEPTH), layer(LAYER_SIZE, PWM_SPEED_2, PWM_DEPTH_2) };
+	std::vector<Group> rows[2] = { layer(0, PWM_SPEED, PWM_DEPTH, 0), layer(LAYER_SIZE, PWM_SPEED_2, PWM_DEPTH_2, TOUCH_SIZE) };
 	rows[0].push_back({ "LFO", SHARED, 2, { { LFO_SPEED, "Speed", 0, 0 }, { LFO_PITCH, "Pitch", 1, 0 }, { LFO_FILTER, "Filter", 0, 1 }, { LFO_VOLUME, "Volume", 1, 1 } } });
+	rows[0].push_back({ "MASTER", SHARED, 2, { { BRILLIANCE, "Bright", 0, 0 }, { RESONANCE, "Reso", 1, 0 }, { KEY_FOLLOW, "Follow", 0, 1 }, { SPREAD, "Spread", 1, 1 } } });
 	rows[1].push_back({ "LAYER 2", SHARED, 1, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Octave", 0, 1 } } });
 	rows[1].push_back({ "CHORUS", SHARED, 1, { { CHORUS, "Amount", 0, 0 }, { CHORUS_SPEED, "Speed", 0, 1 } } });
+	rows[1].push_back({ "WHEEL", SHARED, 1, { { BEND_RANGE, "Range", 0, 0 } } });
 
 	Layout layout;
 	for (int r = 0; r < 2; r++) {
@@ -64,7 +68,7 @@ inline Layout make_layout() {
 			const int section = static_cast<int>(layout.sections.size());
 			layout.sections.push_back({ group.title, group.colour, x, y, width, group.graph, group.at });
 			for (const Item &item : group.items) {
-				layout.controls.push_back({ item.id, item.label, x + item.column * CELL_W, y + SECTION_TITLE + item.line * CELL_H, section });
+				layout.controls.push_back({ item.id, item.label, x + item.column * CELL_W, y + SECTION_TITLE + item.line * (CELL_H + GRAPH_EXTRA), section });
 			}
 			x += width + GAP;
 		}
@@ -80,14 +84,38 @@ struct GraphPoint {
 	float x, y;    // both 0..1, y upwards
 };
 
-// The shape a section's sliders make. `knob(id)` says where a slider is (0..1). Longer times draw wider.
+// A point that can be dragged. Sideways it turns `x_id`, up and down `y_id` (-1: it does not move that way).
+// `per_x` and `per_y`: how far the knob turns when the point crosses the whole graph.
+struct GraphHandle {
+	int x_id, y_id;
+	GraphPoint at;
+	float per_x, per_y;
+};
+
+struct Box {
+	float x, y, width, height;    // on the panel, y downwards
+};
+
+inline Box graph_box(const Section &section) {
+	return { section.x + 9, section.y + SECTION_TITLE + 6, section.width - 18, CELL_H - 18 + GRAPH_EXTRA };
+}
+
+// The shape a section's knobs make, and where it can be taken hold of. `knob(id)` says where a knob is (0..1).
+// Longer times draw wider.
 template <typename Knob>
-std::vector<GraphPoint> graph_points(GraphKind kind, int layer, Knob knob) {
+std::vector<GraphPoint> graph_points(GraphKind kind, int layer, Knob knob, std::vector<GraphHandle> *handles = nullptr) {
 	using namespace synth;
-	auto wide = [&](int id) { return 0.04f + 0.24f * knob(layer + id); };
+	const float SHORTEST = 0.04f, SPAN = 0.24f;    // the width of one stage, as a part of the graph
+	auto wide = [&](int id) { return SHORTEST + SPAN * knob(layer + id); };
 	auto real = [&](int id) { return to_value(layer + id, knob(layer + id)); };
 	std::vector<GraphPoint> points;
 	float x = 0;
+	// Marks the latest point as one to drag.
+	auto handle = [&](int x_id, int y_id, float per_y) {
+		if (handles) {
+			handles->push_back({ x_id < 0 ? -1 : layer + x_id, y_id < 0 ? -1 : layer + y_id, points.back(), 1.0f / SPAN, per_y });
+		}
+	};
 	// A leg that closes in on its target quickly at first, then slowly, as the engine does.
 	auto ease = [&](float width, float from, float to) {
 		for (int i = 1; i <= 16; i++) {
@@ -100,16 +128,24 @@ std::vector<GraphPoint> graph_points(GraphKind kind, int layer, Knob knob) {
 	if (kind == VOLUME_GRAPH) {
 		const float sustain = real(SUSTAIN);
 		points = { { 0, 0 }, { x = wide(ATTACK), 1 } };
+		handle(ATTACK, -1, 0);
 		ease(wide(DECAY), 1, sustain);
+		handle(DECAY, SUSTAIN, 1);
 		points.push_back({ x += HOLD, sustain });
 		ease(wide(RELEASE), sustain, 0);
+		handle(RELEASE, -1, 0);
 	} else if (kind == SWEEP_GRAPH) {
-		auto height = [](float octaves) { return (octaves + 6.0f) / 12.0f; };    // the middle is the cut-off sliders' own setting
+		auto height = [](float octaves) { return (octaves + 6.0f) / 12.0f; };    // the middle is the cut-off knobs' own setting
 		const float start = height(real(SWEEP_START)), peak = height(real(SWEEP_PEAK));
-		points = { { 0, start }, { x = wide(SWEEP_ATTACK), peak } };
+		points = { { 0, start } };
+		handle(-1, SWEEP_START, 2);    // Start and Peak each cover half the height
+		points.push_back({ x = wide(SWEEP_ATTACK), peak });
+		handle(SWEEP_ATTACK, SWEEP_PEAK, 2);
 		ease(wide(SWEEP_DECAY), peak, 0.5f);
+		handle(SWEEP_DECAY, -1, 0);
 		points.push_back({ x += HOLD, 0.5f });
 		ease(wide(SWEEP_RELEASE), 0.5f, start);
+		handle(SWEEP_RELEASE, SWEEP_START, 2);
 	}
 	return points;
 }

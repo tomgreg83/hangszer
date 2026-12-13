@@ -22,18 +22,41 @@ union Event {
 	clap_event_header_t header;
 	clap_event_note_t note;
 	clap_event_param_value_t param;
+	clap_event_note_expression_t expression;
+	clap_event_midi_t midi;
 };
 static std::vector<Event> events;
 static uint32_t event_count(const clap_input_events_t *) { return events.size(); }
 static const clap_event_header_t *event_get(const clap_input_events_t *, uint32_t i) { return &events[i].header; }
 static const clap_input_events_t IN = { nullptr, event_count, event_get };
 
-static void note(uint16_t type, int key, uint32_t time = 0) {
+static void note(uint16_t type, int key, uint32_t time = 0, double velocity = 1.0) {
 	Event e = {};
 	e.note.header = { sizeof(e.note), time, CLAP_CORE_EVENT_SPACE_ID, type, 0 };
 	e.note.note_id = -1;
 	e.note.key = static_cast<int16_t>(key);
-	e.note.velocity = 1.0;
+	e.note.velocity = velocity;
+	events.push_back(e);
+}
+
+static void expression(int id, int key, double value) {
+	Event e = {};
+	e.expression.header = { sizeof(e.expression), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_EXPRESSION, 0 };
+	e.expression.expression_id = id;
+	e.expression.note_id = -1;
+	e.expression.port_index = 0;
+	e.expression.channel = 0;
+	e.expression.key = static_cast<int16_t>(key);
+	e.expression.value = value;
+	events.push_back(e);
+}
+
+static void midi(uint8_t status, uint8_t first, uint8_t second) {
+	Event e = {};
+	e.midi.header = { sizeof(e.midi), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0 };
+	e.midi.data[0] = status;
+	e.midi.data[1] = first;
+	e.midi.data[2] = second;
 	events.push_back(e);
 }
 
@@ -180,7 +203,7 @@ int main(int argc, char **argv) {
 	const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
 	const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
 	const auto *pages = static_cast<const clap_plugin_remote_controls_t *>(plugin->get_extension(plugin, CLAP_EXT_REMOTE_CONTROLS));
-	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 7);
+	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 9);
 	expect("it has every knob", params->count(plugin) == synth::PARAM_COUNT, params->count(plugin));
 	char text[64];
 	params->value_to_text(plugin, synth::LP_CUTOFF, synth::default_position(synth::LP_CUTOFF), text, sizeof(text));
@@ -276,6 +299,110 @@ int main(int argc, char **argv) {
 	expect("chorus makes left and right differ", apart > 0.02, apart);
 	plugin->reset(plugin);
 
+	// Touch, the keyboard, the pedal, the wheel.
+	const std::vector<std::pair<int, float>> saw = { { SINE, 0 }, { SAW, 1 }, { LP_CUTOFF, 500 }, { KEY_FOLLOW, 0 } };
+	auto saw_with = [&](std::vector<std::pair<int, float>> more, int key = 48) {
+		std::vector<std::pair<int, float>> c = saw;
+		c.insert(c.end(), more.begin(), more.end());    // later settings win
+		return hold(plugin, c, key, 1);
+	};
+	const double fixed = loudness(saw_with({}, 84), 0.3, 1);
+	const double followed = loudness(saw_with({ { KEY_FOLLOW, 1 } }, 84), 0.3, 1);
+	expect("filters follow the keyboard: a high note is not muffled away", followed > fixed * 2, followed / fixed);
+	const double like_middle = followed / loudness(saw_with({ { KEY_FOLLOW, 1 } }, 60), 0.3, 1);
+	expect("...it comes through like middle C does", std::fabs(like_middle - 1) < 0.15, like_middle);
+	const double middle = loudness(saw_with({}, 60), 0.3, 1);
+	expect("...and middle C sounds the same either way", std::fabs(loudness(saw_with({ { KEY_FOLLOW, 1 } }, 60), 0.3, 1) / middle - 1) < 0.01, middle);
+	s = hold(plugin, { { LP_CUTOFF, 40 } }, 69, 1);
+	expect("the sine skips the filters", peak(s, 0.3) > 0.9 * peak(hold(plugin, {}, 69, 1), 0.3), peak(s, 0.3));
+
+	// One note with a given hit speed, then optionally something done to it while it is held.
+	auto touched = [&](std::vector<std::pair<int, float>> changes, double velocity, void (*then)() = nullptr, int key = 48) {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		for (auto &change : changes) {
+			knob(change.first, to_position(change.first, change.second));
+		}
+		note(CLAP_EVENT_NOTE_ON, key, 0, velocity);
+		if (then) {
+			then();
+		}
+		return run(plugin, 1);
+	};
+	const std::vector<std::pair<int, float>> soft_saw = { { SINE, 0 }, { SAW, 1 }, { LP_CUTOFF, 500 }, { KEY_FOLLOW, 0 } };
+	auto and_saw = [&](int id, float v) {
+		std::vector<std::pair<int, float>> c = soft_saw;
+		c.push_back({ id, v });
+		return c;
+	};
+	double soft = loudness(touched({}, 0.2), 0.3, 1), hard = loudness(touched({}, 1.0), 0.3, 1);
+	expect("a harder hit is louder", hard > soft * 1.8, hard / soft);
+	soft = loudness(touched({ { HIT_LOUD, 0 } }, 0.2), 0.3, 1);
+	hard = loudness(touched({ { HIT_LOUD, 0 } }, 1.0), 0.3, 1);
+	expect("...unless that knob is at zero", std::fabs(hard / soft - 1) < 0.01, hard / soft);
+	soft = brightness(touched(and_saw(HIT_BRIGHT, 4), 0.2), 0.3, 1);
+	hard = brightness(touched(and_saw(HIT_BRIGHT, 4), 1.0), 0.3, 1);
+	expect("a harder hit is brighter", hard > soft * 1.5, hard / soft);
+	auto press = [] { expression(CLAP_NOTE_EXPRESSION_PRESSURE, 48, 1.0); };
+	auto press_keyboard = [] { midi(0xD0, 127, 0); };
+	auto press_other = [] { expression(CLAP_NOTE_EXPRESSION_PRESSURE, 50, 1.0); };
+	const double rest = brightness(touched(and_saw(PRESS_BRIGHT, 3), 0.75), 0.3, 1);
+	const double pressed = brightness(touched(and_saw(PRESS_BRIGHT, 3), 0.75, press), 0.3, 1);
+	expect("pressing a note makes it brighter", pressed > rest * 1.8, pressed / rest);
+	expect("...as does a keyboard's own pressure", brightness(touched(and_saw(PRESS_BRIGHT, 3), 0.75, press_keyboard), 0.3, 1) > rest * 1.8);
+	expect("...but not pressure on another note", std::fabs(brightness(touched(and_saw(PRESS_BRIGHT, 3), 0.75, press_other), 0.3, 1) / rest - 1) < 0.01);
+	const double light = loudness(touched({ { PRESS_LOUD, 1 } }, 0.75), 0.3, 1);
+	const double leaned = loudness(touched({ { PRESS_LOUD, 1 } }, 0.75, press), 0.3, 1);
+	expect("pressing a note makes it louder", leaned > light * 1.5, leaned / light);
+
+	s = touched({}, 1.0, [] { midi(0xE0, 127, 127); }, 69);
+	expect("pitch wheel up is two semitones", std::fabs(pitch(s, 0.3) - 493.88) < 1, pitch(s, 0.3));
+	s = touched({ { BEND_RANGE, 12 } }, 1.0, [] { midi(0xE0, 0, 0); }, 69);
+	expect("...and the range knob makes it an octave down", std::fabs(pitch(s, 0.3) - 220) < 1, pitch(s, 0.3));
+	s = touched({}, 1.0, [] { expression(CLAP_NOTE_EXPRESSION_TUNING, 69, 12.0); }, 69);
+	expect("a bend drawn on a note moves its pitch", std::fabs(pitch(s, 0.3) - 880) < 2, pitch(s, 0.3));
+
+	touched({}, 1.0, [] { midi(0xB0, 64, 127); }, 69);
+	note(CLAP_EVENT_NOTE_OFF, 69);
+	s = run(plugin, 0.5);
+	expect("the pedal holds a note after the key is let go", peak(s, 0.3) > 0.05, peak(s, 0.3));
+	midi(0xB0, 64, 0);
+	s = run(plugin, 0.5);
+	expect("...until the pedal comes up", peak(s, 0.2) == 0, peak(s, 0.2));
+	plugin->reset(plugin);
+	preset("Pure sine");
+	midi(0x90, 69, 100);
+	s = run(plugin, 0.5);
+	const bool sounded = peak(s, 0.2) > 0.05;
+	midi(0x80, 69, 0);
+	run(plugin, 0.5);
+	expect("notes sent as plain MIDI play too", sounded && peak(run(plugin, 0.2)) == 0);
+
+	const double closed = brightness(saw_with({}), 0.3, 1);
+	expect("the master brightness knob opens every filter", brightness(saw_with({ { BRILLIANCE, 3 } }), 0.3, 1) > closed * 2);
+	expect("the master resonance knob rings them", loudness(saw_with({ { RESONANCE, 1 } }), 0.3, 1) > loudness(saw_with({}), 0.3, 1) * 1.1);
+	auto two_notes = [&](float spread) {
+		double heard[2];
+		for (double &h : heard) {    // not reset in between: each note is a new one
+			preset("Pure sine");
+			knob(SPREAD, spread);
+			note(CLAP_EVENT_NOTE_ON, 81);
+			h = pitch(run(plugin, 1));
+			note(CLAP_EVENT_NOTE_OFF, -1);
+			run(plugin, 0.5);
+		}
+		return std::fabs(heard[0] - heard[1]);
+	};
+	// Over several pairs: any single pair may happen to land close together.
+	double spread_apart = 0;
+	for (int i = 0; i < 4; i++) {
+		spread_apart = std::fmax(spread_apart, two_notes(1));
+	}
+	expect("note spread makes hits of one key differ slightly", spread_apart > 1 && spread_apart < 11, spread_apart);
+	const double same = two_notes(0);
+	expect("...and without it they are identical", same < 0.05, same);
+	plugin->reset(plugin);
+
 	// The worst case: everything full, 16 notes, both resonances up, then the other extreme.
 	for (double extreme : { 1.0, 0.0 }) {
 		for (int i = 0; i < synth::PARAM_COUNT; i++) {
@@ -287,6 +414,7 @@ int main(int argc, char **argv) {
 		for (int k = 0; k < 16; k++) {
 			note(CLAP_EVENT_NOTE_ON, 24 + k * 6);
 		}
+		midi(0xD0, 127, 0);    // and leaning on the keys
 		s = run(plugin, 1);
 		bool finite = true;
 		for (float x : s) {

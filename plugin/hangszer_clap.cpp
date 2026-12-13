@@ -32,6 +32,7 @@ struct Plugin {
 	std::array<Move, MOVES> moves{};
 	std::atomic<unsigned> moved{ 0 }, passed{ 0 };
 	void *view = nullptr;
+	int32_t note_ids[128];    // the host's number for the note on each key, in case it only names that
 };
 
 Plugin *self_of(const clap_plugin_t *p) { return static_cast<Plugin *>(p->plugin_data); }
@@ -39,8 +40,8 @@ Plugin *self_of(const clap_plugin_t *p) { return static_cast<Plugin *>(p->plugin
 const char *const FEATURES[] = { CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO, nullptr };
 
 const clap_plugin_descriptor_t DESCRIPTOR = {
-	CLAP_VERSION_INIT, "dev.hangszer.synth", "Hangszer Synth", "Hangszer", "", "", "", "0.4.0",
-	"Two layers with resonant filters and sweeps, LFO movement and stereo chorus.", FEATURES
+	CLAP_VERSION_INIT, "dev.hangszer.synth", "Hangszer Synth", "Hangszer", "", "", "", "0.5.0",
+	"Two layers with resonant filters and sweeps, touch response, LFO movement and stereo chorus.", FEATURES
 };
 
 // Audio: one stereo output.
@@ -69,7 +70,7 @@ bool note_get(const clap_plugin_t *, uint32_t index, bool is_input, clap_note_po
 		return false;
 	}
 	info->id = 0;
-	info->supported_dialects = CLAP_NOTE_DIALECT_CLAP;
+	info->supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;    // MIDI: wheel, pedal, pressure
 	info->preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
 	std::snprintf(info->name, sizeof(info->name), "Notes");
 	return true;
@@ -84,6 +85,64 @@ void set_knob(Plugin *self, uint32_t id, float position) {
 	}
 }
 
+// Pressure and bending of a single note, which Bitwig lets you draw on it. A key below 0 means every note.
+void handle_expression(Plugin *self, const clap_event_note_expression_t *event) {
+	int key = event->key;
+	if (key < 0 && event->note_id >= 0) {    // only the note's number is given: find its key
+		for (int k = 0; k < 128 && key < 0; k++) {
+			key = self->note_ids[k] == event->note_id ? k : -1;
+		}
+		if (key < 0) {
+			return;
+		}
+	}
+	if (event->expression_id == CLAP_NOTE_EXPRESSION_PRESSURE) {
+		self->engine.set_pressure(key, static_cast<float>(event->value));
+	} else if (event->expression_id == CLAP_NOTE_EXPRESSION_TUNING) {
+		self->engine.set_tuning(key, static_cast<float>(event->value));
+	}
+}
+
+// What a keyboard sends beyond notes: pitch wheel, pedal, pressure. (Notes too, from hosts that send them this way.)
+void handle_midi(Plugin *self, const uint8_t *data) {
+	const int kind = data[0] & 0xF0, first = data[1] & 0x7F, second = data[2] & 0x7F;
+	switch (kind) {
+		case 0x90:
+			if (second > 0) {
+				self->engine.note_on(first, first, second / 127.0f);
+				break;
+			}
+			[[fallthrough]];    // a "note on" with no speed means let go
+		case 0x80:
+			self->engine.note_off(first);
+			break;
+		case 0xA0:
+			self->engine.set_pressure(first, second / 127.0f);
+			break;
+		case 0xD0:
+			self->engine.set_pressure(-1, first / 127.0f);
+			break;
+		case 0xE0: {
+			const int amount = (first | second << 7) - 8192;
+			self->engine.set_wheel(amount / (amount < 0 ? 8192.0f : 8191.0f));
+			break;
+		}
+		case 0xB0:
+			if (first == 64) {    // sustain pedal
+				self->engine.set_sustain(second >= 64);
+			} else if (first == 120) {    // all sound off
+				self->engine.note_off(-1);
+			} else if (first == 121) {    // reset controllers
+				self->engine.set_wheel(0);
+				self->engine.set_pressure(-1, 0);
+				self->engine.set_sustain(false);
+			} else if (first == 123) {    // all notes off
+				self->engine.note_off(-1);
+			}
+			break;
+	}
+}
+
 void handle(Plugin *self, const clap_event_header_t *header) {
 	if (header->space_id != CLAP_CORE_EVENT_SPACE_ID) {
 		return;
@@ -91,11 +150,22 @@ void handle(Plugin *self, const clap_event_header_t *header) {
 	const auto *note = reinterpret_cast<const clap_event_note_t *>(header);
 	switch (header->type) {
 		case CLAP_EVENT_NOTE_ON:
+			if (note->key >= 0 && note->key < 128) {
+				self->note_ids[note->key] = note->note_id;
+			}
 			self->engine.note_on(note->key, note->key, static_cast<float>(note->velocity));
 			break;
 		case CLAP_EVENT_NOTE_OFF:
-		case CLAP_EVENT_NOTE_CHOKE:
 			self->engine.note_off(note->key);    // key -1 means every note
+			break;
+		case CLAP_EVENT_NOTE_CHOKE:
+			self->engine.note_off(note->key, true);    // the pedal does not hold a choked note
+			break;
+		case CLAP_EVENT_NOTE_EXPRESSION:
+			handle_expression(self, reinterpret_cast<const clap_event_note_expression_t *>(header));
+			break;
+		case CLAP_EVENT_MIDI:
+			handle_midi(self, reinterpret_cast<const clap_event_midi_t *>(header)->data);
 			break;
 		case CLAP_EVENT_PARAM_VALUE: {
 			const auto *change = reinterpret_cast<const clap_event_param_value_t *>(header);
@@ -265,8 +335,8 @@ const clap_plugin_state_t STATE = { state_save, state_load };
 
 // Pages of up to 8 knobs, which Bitwig shows on the device.
 using namespace synth;
-const int PAGE_COUNT = 7;
-const char *const PAGE_NAMES[PAGE_COUNT] = { "1 Source", "1 Filter", "1 Shape", "2 Source", "2 Filter", "2 Shape", "Motion + Chorus" };
+const int PAGE_COUNT = 9;
+const char *const PAGE_NAMES[PAGE_COUNT] = { "1 Source", "1 Filter", "1 Shape", "2 Source", "2 Filter", "2 Shape", "Motion + Chorus", "Touch", "Master" };
 const int PAGES[PAGE_COUNT][8] = {
 	{ SAW, SQUARE, PULSE_WIDTH, SINE, NOISE, PWM_SPEED, PWM_DEPTH, VOLUME },
 	{ HP_CUTOFF, HP_RESONANCE, LP_CUTOFF, LP_RESONANCE, SWEEP_START, SWEEP_PEAK, SWEEP_ATTACK, SWEEP_DECAY },
@@ -275,6 +345,8 @@ const int PAGES[PAGE_COUNT][8] = {
 	{ HP_CUTOFF_2, HP_RESONANCE_2, LP_CUTOFF_2, LP_RESONANCE_2, SWEEP_START_2, SWEEP_PEAK_2, SWEEP_ATTACK_2, SWEEP_DECAY_2 },
 	{ ATTACK_2, DECAY_2, SUSTAIN_2, RELEASE_2, SWEEP_RELEASE_2, DETUNE, OCTAVE_2, VOLUME_2 },
 	{ LFO_SPEED, LFO_PITCH, LFO_FILTER, LFO_VOLUME, CHORUS, CHORUS_SPEED, DETUNE, -1 },
+	{ HIT_BRIGHT, HIT_LOUD, PRESS_BRIGHT, PRESS_LOUD, HIT_BRIGHT_2, HIT_LOUD_2, PRESS_BRIGHT_2, PRESS_LOUD_2 },
+	{ BRILLIANCE, RESONANCE, KEY_FOLLOW, SPREAD, BEND_RANGE, -1, -1, -1 },
 };
 
 uint32_t pages_count(const clap_plugin_t *) { return PAGE_COUNT; }
@@ -437,6 +509,9 @@ const clap_plugin_t *create_plugin(const clap_plugin_factory_t *, const clap_hos
 	}
 	Plugin *self = new Plugin();
 	self->host = host;
+	for (int32_t &id : self->note_ids) {
+		id = -1;
+	}
 	for (int i = 0; i < synth::PARAM_COUNT; i++) {
 		self->knobs[i] = synth::default_position(i);
 	}
