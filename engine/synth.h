@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "arp.h"
 #include "effects.h"
 #include "params.h"
 #include "presets.h"
@@ -73,7 +74,97 @@ public:
 	}
 
 	// `id` names the key being held, so the same key can be let go later even if its pitch has changed since.
+	// With the arpeggiator on, the key is only held: the clock decides when it sounds.
 	void note_on(int id, int note, float velocity) {
+		follow_arp_knob();
+		for (int i = ending_count - 1; i >= 0; i--) {    // a note struck again is not ended by its earlier self
+			if (ending[i].id == id) {
+				ending[i] = ending[--ending_count];
+			}
+		}
+		if (!arping) {
+			sound(id, note, velocity);
+			return;
+		}
+		const bool first = arp.count == 0;
+		arp.press(id, note, clamp01(velocity));
+		if (first) {
+			start_arp();
+		}
+	}
+
+	// Starts a note on the next beat line, lines being `grid` beats apart (1 is a quarter note, 0.5 an eighth), for
+	// events that should sound in time. It lasts `length` beats, or with 0 until `note_off`. A grid of 0: now.
+	void note_on_beat(int id, int note, float velocity, double grid, double length) {
+		if (waiting_count < TIMED) {
+			waiting[waiting_count++] = { id, note, velocity, grid, grid > 0.0 ? beats.line(grid) : beats.beat, length };
+		}
+	}
+
+	// Beats a minute. A DAW's tempo arrives here; an app sets its own.
+	void set_tempo(double bpm) { beats.tempo = std::fmax(20.0, std::fmin(bpm, 300.0)); }
+	double beat() const { return beats.beat; }
+
+	// Moves the clock, for example to put two synths on the same beat. What was waiting moves with it.
+	void set_beat(double to) {
+		const double shift = to - beats.beat;
+		beats.beat = to;
+		if (std::fabs(shift) < 0.01) {    // rounding, not a jump
+			return;
+		}
+		for (int i = 0; i < ending_count; i++) {
+			ending[i].at += shift;
+		}
+		for (int i = 0; i < waiting_count; i++) {
+			waiting[i].at = waiting[i].grid > 0.0 ? beats.line(waiting[i].grid) : to;
+		}
+		arp.off += shift;
+		arp.next = beats.grid ? beats.line(step_beats()) : arp.next + shift;
+	}
+
+	// For a plug-in: where the DAW's song is, and whether it is playing. While it plays, steps fall on its beats.
+	void sync(double song_beat, bool playing) {
+		const bool started = playing && !beats.grid;
+		beats.grid = playing;
+		if (!playing) {
+			return;
+		}
+		set_beat(song_beat);
+		if (started) {
+			arp.next = beats.line(step_beats());
+		}
+	}
+
+	// An id below 0 lets everything go. With the pedal down a note keeps sounding, unless `at_once` says otherwise.
+	void note_off(int id, bool at_once = false) {
+		for (int i = waiting_count - 1; i >= 0; i--) {    // not started yet: it never will
+			if (id < 0 || waiting[i].id == id) {
+				waiting[i] = waiting[--waiting_count];
+			}
+		}
+		lift(id, at_once);
+	}
+
+private:
+	// The key comes up. What is still waiting for its beat is left alone.
+	void lift(int id, bool at_once) {
+		for (int i = arp.count - 1; i >= 0; i--) {
+			if (id < 0 || arp.keys[i].id == id) {
+				if (sustain && id >= 0 && !at_once) {
+					arp.keys[i].pedalled = true;
+				} else {
+					arp.remove(i);
+				}
+			}
+		}
+		if (arp.count == 0) {
+			stop_step();
+		}
+		let_go_of(id, at_once);
+	}
+
+	// Plays a note.
+	void sound(int id, int note, float velocity) {
 		bool sounding = false, holding = false;
 		for (const Voice &v : voices) {
 			sounding = sounding || v.active;
@@ -124,6 +215,7 @@ public:
 			v.pedalled = false;
 			v.cut = false;
 			v.id = id;
+			v.note = note;
 			v.part = part;
 			v.age = ++counter;
 			v.velocity = clamp01(velocity);
@@ -159,8 +251,8 @@ public:
 		}
 	}
 
-	// An id below 0 lets everything go. With the pedal down a note keeps sounding, unless `at_once` says otherwise.
-	void note_off(int id, bool at_once = false) {
+	// Lets the voices of a note go.
+	void let_go_of(int id, bool at_once) {
 		for (Voice &v : voices) {
 			if (v.active && (id < 0 || v.id == id)) {
 				if (sustain && id >= 0 && !at_once) {
@@ -172,8 +264,13 @@ public:
 		}
 	}
 
+public:
 	// A held key changes pitch (octave or mode switched) without starting over.
 	void move_note(int id, int note) {
+		const int key = arp.find(id);
+		if (key >= 0) {
+			arp.keys[key].note = note;
+		}
 		for (Voice &v : voices) {
 			if (v.active && v.id == id && !v.released) {
 				set_pitch(v, note);
@@ -187,6 +284,11 @@ public:
 			shared_pressure = clamp01(to);
 			return;
 		}
+		const int key = arp.find(id);
+		if (key >= 0) {    // remembered for the steps to come, and given to the one sounding
+			arp.keys[key].pressure = clamp01(to);
+			id = arp.source == id ? arp.voice : id;
+		}
 		for (Voice &v : voices) {
 			if (v.active && v.id == id) {
 				v.own_pressure = clamp01(to);
@@ -196,6 +298,14 @@ public:
 
 	// Bends one note (an id below 0: every sounding note) by this many semitones.
 	void set_tuning(int id, float semitones) {
+		for (int i = 0; i < arp.count; i++) {
+			if (id < 0 || arp.keys[i].id == id) {
+				arp.keys[i].bend = semitones;
+			}
+		}
+		if (arp.find(id) >= 0 && arp.source == id) {
+			id = arp.voice;
+		}
 		for (Voice &v : voices) {
 			if (v.active && (id < 0 || v.id == id)) {
 				v.tuning_to = semitones;
@@ -215,6 +325,14 @@ public:
 		if (down) {
 			return;
 		}
+		for (int i = arp.count - 1; i >= 0; i--) {
+			if (arp.keys[i].pedalled) {
+				arp.remove(i);
+			}
+		}
+		if (arp.count == 0) {
+			stop_step();
+		}
 		for (Voice &v : voices) {
 			if (v.active && v.pedalled) {
 				release(v);
@@ -224,6 +342,11 @@ public:
 
 	void reset() {
 		voices = {};
+		arp = Arp();
+		arping = false;
+		waiting_count = ending_count = 0;
+		beats.beat = 0.0;
+		beats.grid = false;
 		delay[0] = {};
 		delay[1] = {};
 		echo.clear();
@@ -242,7 +365,9 @@ public:
 	void next(float &left, float &right) {
 		if (tick == 0) {
 			update(smoothing);
+			follow_arp_knob();
 		}
+		run_clock();
 		tick = (tick + 1) % CONTROL_EVERY;
 		advance(lfo_phase, value[LFO_SPEED]);
 		if (value[LFO_SHAPE] > 3.5f) {
@@ -325,7 +450,20 @@ private:
 		Filter high, low, high2, low2;
 	};
 
+	static constexpr int TIMED = 64;
+	static constexpr int ARP_VOICE = 1 << 28;    // ids of the arpeggiator's own notes, far from any key's
+	struct Waiting {
+		int id, note;
+		float velocity;
+		double grid, at, length;
+	};
+	struct Ending {
+		int id;
+		double at;
+	};
+
 	struct Voice {
+		int note = 60;
 		bool active = false;
 		bool released = false;
 		bool pedalled = false;    // the key is up, the pedal holds it
@@ -378,8 +516,120 @@ private:
 	int delay_at = 0;
 	Echo echo;
 	Reverb reverb;
+	Clock beats;
+	Arp arp;
+	bool arping = false;
+	Waiting waiting[TIMED] = {};
+	Ending ending[TIMED] = {};
+	int waiting_count = 0, ending_count = 0;
 	uint32_t counter = 0;
 	int tick = 0;
+
+	// The arpeggiator's knobs are switches: read where they are set, not where they are gliding.
+	float arp_knob(int id) const { return to_value(id, target[id]); }
+	double step_beats() const { return ARP_STEP_BEATS[static_cast<int>(arp_knob(ARP_RATE))]; }
+
+	void start_arp() {
+		arp.step = 0;
+		const double soon = beats.beat + 0.01 * beats.tempo / 60.0;    // 10 ms, so that a whole chord gets in
+		if (!beats.grid) {
+			arp.next = soon;
+			return;
+		}
+		const double length = step_beats(), line = beats.line(length);
+		arp.next = beats.beat - (line - length) < 0.2 * length ? soon : line;    // just after a line still counts
+	}
+
+	void stop_step() {
+		if (arp.voice >= 0) {
+			let_go_of(arp.voice, true);
+			arp.voice = arp.source = -1;
+		}
+	}
+
+	// Switching the arpeggiator on or off while keys are down keeps them held.
+	void follow_arp_knob() {
+		const bool want = arp_knob(ARP_MODE) > 0.5f;
+		if (want == arping) {
+			return;
+		}
+		arping = want;
+		if (want) {
+			for (const Voice &v : voices) {
+				if (v.active && !v.released && v.part == 0) {
+					arp.press(v.id, v.note, v.velocity);
+					arp.keys[arp.find(v.id)].pedalled = v.pedalled;
+				}
+			}
+			for (int i = 0; i < arp.count; i++) {
+				let_go_of(arp.keys[i].id, true);
+			}
+			if (arp.count > 0) {
+				start_arp();
+			}
+			return;
+		}
+		stop_step();
+		for (int i = 0; i < arp.count; i++) {
+			if (!arp.keys[i].pedalled) {
+				sound(arp.keys[i].id, arp.keys[i].note, arp.keys[i].velocity);
+			}
+		}
+		arp.count = 0;
+	}
+
+	void run_clock() {
+		beats.advance(sample_rate);
+		for (int i = 0; i < ending_count; i++) {
+			if (beats.beat >= ending[i].at) {
+				const int id = ending[i].id;
+				ending[i--] = ending[--ending_count];
+				lift(id, false);
+			}
+		}
+		for (int i = 0; i < waiting_count; i++) {
+			if (beats.beat >= waiting[i].at) {
+				const Waiting start = waiting[i];
+				waiting[i--] = waiting[--waiting_count];
+				note_on(start.id, start.note, start.velocity);
+				if (start.length > 0.0 && ending_count < TIMED) {
+					ending[ending_count++] = { start.id, start.at + start.length };
+				}
+			}
+		}
+		if (arping && arp.count > 0) {
+			run_arp();
+		}
+	}
+
+	void run_arp() {
+		const double length = step_beats();
+		if (arp.next - beats.beat > length) {    // the steps just got shorter: do not sit out the old long one
+			arp.next = beats.grid ? beats.line(length) : beats.beat + length;
+		}
+		if (arp.voice >= 0 && beats.beat >= arp.off) {
+			stop_step();
+		}
+		if (beats.beat < arp.next) {
+			return;
+		}
+		stop_step();
+		int key = 0, note = 60;
+		arp.choose(static_cast<int>(arp_knob(ARP_MODE)), static_cast<int>(arp_knob(ARP_OCTAVES)), 0.5f + 0.5f * random(hiss_state), key, note);
+		const Arp::Key &from = arp.keys[key];
+		arp.voice = ARP_VOICE + arp.made++ % 8;    // a few in turn, so each one's release can ring on
+		arp.source = from.id;
+		sound(arp.voice, note, from.velocity);
+		for (Voice &v : voices) {
+			if (v.active && v.id == arp.voice) {
+				v.own_pressure = from.pressure;
+				v.tuning_to = v.tuning = from.bend;
+			}
+		}
+		arp.step++;
+		arp.off = arp.next + arp_knob(ARP_GATE) * length;
+		arp.next = beats.grid ? (std::floor(beats.beat / length + 1e-6) + 1.0) * length : arp.next + length;
+	}
 
 	// Knob moves glide over a few milliseconds, so they do not crackle.
 	void update(float amount) {

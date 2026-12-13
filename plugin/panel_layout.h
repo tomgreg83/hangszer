@@ -72,13 +72,14 @@ inline Layout make_layout() {
 		{ "VOICE VARIATION", SOURCE, 6, { { VARY_PITCH, "Pitch", 0, 0 }, { VARY_WIDTH, "PW", 1, 0 }, { VARY_CUTOFF, "Cutoff", 2, 0 }, { VARY_RESO, "Reso", 3, 0 }, { VARY_TIMES, "EG", 4, 0 }, { VARY_TOUCH, "Touch", 5, 0 } } },
 		{ "UNISON", SOURCE, 2, { { UNISON, "Voices", 0, 0 }, { UNISON_DETUNE, "Detune", 1, 0 } } },
 		{ "KEYBOARD CONTROL", FILTER, 4, { { LOW_BRIGHT, "Bril Low", 0, 0 }, { HIGH_BRIGHT, "Bril High", 1, 0 }, { LOW_LOUD, "Lvl Low", 2, 0 }, { HIGH_LOUD, "Lvl High", 3, 0 } } },
-		{ "MORE", PULSE, 3, { { WAVE_CURVE, "Curve", 0, 0 }, { SUSTAIN_MODE, "Sustain", 1, 0 }, { PEDAL_WAH, "EXP Wah", 2, 0 } } },
+		{ "ARPEGGIATOR", PULSE, 4, { { ARP_MODE, "Mode", 0, 0 }, { ARP_RATE, "Rate", 1, 0 }, { ARP_OCTAVES, "Octaves", 2, 0 }, { ARP_GATE, "Gate", 3, 0 } } },
 		{ "PORTAMENTO", RING, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Gliss", 1, 0 } } },
 	};
 	rows[4] = {
 		{ "DELAY", LOUD, 6, { { ECHO, "Mix", 0, 0 }, { ECHO_TIME, "Time", 1, 0 }, { ECHO_REPEATS, "Feedback", 2, 0 }, { ECHO_TONE, "Tone", 3, 0 }, { ECHO_WOBBLE, "Wow", 4, 0 }, { ECHO_SIDES, "Ping-Pong", 5, 0 } } },
 		{ "REVERB", LOUD, 4, { { REVERB, "Mix", 0, 0 }, { REVERB_LENGTH, "Decay", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Pre-Dly", 3, 0 } } },
-		{ "ANALOG", SOURCE, 4, { { DRIVE, "Drive", 0, 0 }, { BASS, "Bass", 1, 0 }, { WARMTH, "Warmth", 2, 0 }, { DRIFT, "Drift", 3, 0 } } },
+		{ "ANALOG", SOURCE, 5, { { DRIVE, "Drive", 0, 0 }, { BASS, "Bass", 1, 0 }, { WARMTH, "Warmth", 2, 0 }, { DRIFT, "Drift", 3, 0 }, { WAVE_CURVE, "Curve", 4, 0 } } },
+		{ "PEDALS", PULSE, 2, { { SUSTAIN_MODE, "Sustain", 0, 0 }, { PEDAL_WAH, "EXP Wah", 1, 0 } } },
 		{ "MASTER", SHARED, 4, { { BRILLIANCE, "Brilliance", 0, 0 }, { RESONANCE, "Resonance", 1, 0 }, { KEY_FOLLOW, "KBD", 2, 0 }, { SPREAD, "Voice Det", 3, 0 } } },
 	};
 
@@ -97,14 +98,15 @@ inline Layout make_layout() {
 			x += width + GAP;
 		}
 		ends[r] = x;
-		if (x - GAP + MARGIN > layout.width) {
-			layout.width = x - GAP + MARGIN;
+		const float needs = x - GAP + MARGIN + (r == 4 ? 150 + GAP : 0);    // the last row also holds the master gain
+		if (needs > layout.width) {
+			layout.width = needs;
 		}
 	}
 	layout.height = HEADER + 2 * ROW + 3 * SHARED_ROW;
 	// The plates of each shared row widen to fill it, their knobs staying in the middle. The master gain keeps the
 	// bottom right corner.
-	const float out_width = 180;
+	const float out_width = 150;    // as counted above
 	int first = static_cast<int>(rows[0].size() + rows[1].size());
 	for (int r = 2; r < 5; r++) {
 		const int count = static_cast<int>(rows[r].size());

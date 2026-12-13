@@ -2,6 +2,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "arp.h"
+
 // Plain C++: nothing in this folder may include Godot or plug-in code, so both can use it.
 namespace synth {
 
@@ -58,6 +60,8 @@ enum Id {
 	CHORUS_DEPTH, DRIVE, WARMTH, DRIFT,
 	// More low end, and moving the sound between left and right.
 	BASS, PAN_SWEEP, PAN_SPEED, PAN_SPREAD, PAN_OWN, PRESS_PAN,
+	// Playing held keys one at a time, in step with the clock. Ready-made sounds leave these alone.
+	ARP_MODE, ARP_RATE, ARP_OCTAVES, ARP_GATE,
 	PARAM_COUNT
 };
 inline constexpr int LAYER_SIZE = SAW_2 - SAW;
@@ -66,7 +70,7 @@ inline constexpr int TOUCH_SIZE = HIT_BRIGHT_2 - HIT_BRIGHT;
 // LOG: the same knob distance multiplies by the same amount (for Hz and seconds). SQUARED: finer near zero, and can be zero.
 enum Curve { LINEAR, LOG, SQUARED };
 enum Unit { PERCENT, HERTZ, OCTAVES, SECONDS, CENTS, WHOLE_OCTAVES, SEMITONES, PER_OCTAVE, SMOOTH_OR_STEPS, DECIBELS,
-	LFO_SHAPES, SHARED_OR_OWN, FILTER_SLOPE, OFF_OR_FIFTH, VOICE_COUNT, SUSTAIN_KIND };
+	LFO_SHAPES, SHARED_OR_OWN, FILTER_SLOPE, OFF_OR_FIFTH, VOICE_COUNT, SUSTAIN_KIND, ARP_MODES, ARP_RATES, ARP_RANGE };
 
 struct Param {
 	const char *name;
@@ -206,6 +210,10 @@ inline const Param PARAMS[PARAM_COUNT] = {
 	{ "Pan I/II", "Pan", 0, 1, LINEAR, PERCENT },
 	{ "Pan per note", "Pan", 0, 1, LINEAR, SHARED_OR_OWN },
 	{ "After Pan", "Pan", 0, 1, LINEAR, PERCENT },
+	{ "Arp Mode", "Arpeggiator", 0, 5, LINEAR, ARP_MODES },
+	{ "Arp Rate", "Arpeggiator", 0, ARP_RATE_COUNT - 1, LINEAR, ARP_RATES },
+	{ "Arp Octaves", "Arpeggiator", 1, 4, LINEAR, ARP_RANGE },
+	{ "Arp Gate", "Arpeggiator", 0.05f, 1, LINEAR, PERCENT },
 };
 
 // A control that is one of two things, shown as a switch.
@@ -213,6 +221,9 @@ inline bool is_switch(int id) {
 	const Unit unit = PARAMS[id].unit;
 	return unit == SMOOTH_OR_STEPS || unit == SHARED_OR_OWN || unit == FILTER_SLOPE || unit == OFF_OR_FIFTH || unit == SUSTAIN_KIND;
 }
+
+// What choosing a ready-made sound moves: not the loudness, and not how you are playing.
+inline bool preset_sets(int id) { return id != MASTER_GAIN && (id < ARP_MODE || id > ARP_GATE); }
 
 inline float clamp01(float x) { return x > 0.0f ? (x < 1.0f ? x : 1.0f) : 0.0f; }
 
@@ -263,6 +274,13 @@ inline void to_text(int id, float position, char *out, unsigned size) {
 			std::snprintf(out, size, "%s", names[static_cast<int>(v)]);
 			break;
 		}
+		case ARP_MODES: {
+			const char *const names[] = { "Off", "Up", "Down", "Up-Down", "As played", "Random" };
+			std::snprintf(out, size, "%s", names[static_cast<int>(v)]);
+			break;
+		}
+		case ARP_RATES: std::snprintf(out, size, "%s", ARP_RATE_NAMES[static_cast<int>(v)]); break;
+		case ARP_RANGE: std::snprintf(out, size, "%.0f oct", v); break;
 		case SHARED_OR_OWN: std::snprintf(out, size, "%s", v > 0.5f ? "Own" : "Shared"); break;
 		case FILTER_SLOPE: std::snprintf(out, size, "%s", v > 0.5f ? "24 dB" : "12 dB"); break;
 		case OFF_OR_FIFTH: std::snprintf(out, size, "%s", v > 0.5f ? "+ a fifth" : "Off"); break;

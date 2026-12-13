@@ -147,6 +147,18 @@ void handle_midi(Plugin *self, const uint8_t *data) {
 	}
 }
 
+// The DAW's tempo and place in the song: the engine's clock follows them. Stopped, or with no DAW to say, it runs on.
+void follow(Plugin *self, const clap_event_transport_t *transport) {
+	if (!transport) {
+		return;
+	}
+	if (transport->flags & CLAP_TRANSPORT_HAS_TEMPO) {
+		self->engine.set_tempo(transport->tempo);
+	}
+	const bool playing = (transport->flags & CLAP_TRANSPORT_IS_PLAYING) && (transport->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE);
+	self->engine.sync(static_cast<double>(transport->song_pos_beats) / CLAP_BEATTIME_FACTOR, playing);
+}
+
 void handle(Plugin *self, const clap_event_header_t *header) {
 	if (header->space_id != CLAP_CORE_EVENT_SPACE_ID) {
 		return;
@@ -167,6 +179,9 @@ void handle(Plugin *self, const clap_event_header_t *header) {
 			break;
 		case CLAP_EVENT_NOTE_EXPRESSION:
 			handle_expression(self, reinterpret_cast<const clap_event_note_expression_t *>(header));
+			break;
+		case CLAP_EVENT_TRANSPORT:
+			follow(self, reinterpret_cast<const clap_event_transport_t *>(header));
 			break;
 		case CLAP_EVENT_MIDI:
 			handle_midi(self, reinterpret_cast<const clap_event_midi_t *>(header)->data);
@@ -212,6 +227,7 @@ clap_process_status process(const clap_plugin_t *p, const clap_process_t *block)
 		self->engine.set_param(i, self->knobs[i]);
 	}
 	const clap_audio_buffer_t &out = block->audio_outputs[0];
+	follow(self, block->transport);
 	const uint32_t events = block->in_events->size(block->in_events);
 	uint32_t next_event = 0;
 	for (uint32_t i = 0; i < block->frames_count; i++) {
@@ -360,8 +376,8 @@ const clap_plugin_state_t STATE = { state_save, state_load };
 
 // Pages of up to 8 knobs, which Bitwig shows on the device.
 using namespace synth;
-const int PAGE_COUNT = 18;
-const char *const PAGE_NAMES[PAGE_COUNT] = { "I VCO", "I VCF", "I VCF EG + VCA", "II VCO", "II VCF", "II VCF EG + VCA", "Sub Osc + Chorus", "Touch Response", "Master", "Ring + Portamento", "Voice Variation", "Touch + LFO", "Tremolo + Feet", "VCO + Keyboard", "Delay", "Reverb", "Analog", "Pan" };
+const int PAGE_COUNT = 19;
+const char *const PAGE_NAMES[PAGE_COUNT] = { "I VCO", "I VCF", "I VCF EG + VCA", "II VCO", "II VCF", "II VCF EG + VCA", "Sub Osc + Chorus", "Touch Response", "Master", "Ring + Portamento", "Voice Variation", "Touch + LFO", "Tremolo + Feet", "VCO + Keyboard", "Delay", "Reverb", "Analog", "Pan", "Arpeggiator" };
 const int PAGES[PAGE_COUNT][8] = {
 	{ SAW, SQUARE, PULSE_WIDTH, SINE, NOISE, PWM_SPEED, PWM_DEPTH, VOLUME },
 	{ HP_CUTOFF, HP_RESONANCE, LP_CUTOFF, LP_RESONANCE, SWEEP_START, SWEEP_PEAK, SWEEP_ATTACK, SWEEP_DECAY },
@@ -381,6 +397,7 @@ const int PAGES[PAGE_COUNT][8] = {
 	{ REVERB, REVERB_LENGTH, REVERB_TONE, REVERB_GAP, -1, -1, -1, -1 },
 	{ DRIVE, BASS, WARMTH, DRIFT, CHORUS_DEPTH, -1, -1, -1 },
 	{ PAN_SWEEP, PAN_SPEED, PAN_SPREAD, PAN_OWN, PRESS_PAN, -1, -1, -1 },
+	{ ARP_MODE, ARP_RATE, ARP_OCTAVES, ARP_GATE, -1, -1, -1, -1 },
 };
 
 uint32_t pages_count(const clap_plugin_t *) { return PAGE_COUNT; }

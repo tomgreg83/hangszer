@@ -5,8 +5,9 @@ Project status and history are in `HANDOFF.md`. If this file and the code disagr
 
 ## 1. The short picture
 
-The engine (`engine/`, plain C++) only makes sound. You tell it which notes to play and where its 122 knobs stand.
-Tempo, rhythm, modes, chords and data belong to the app.
+The engine (`engine/`, plain C++) makes sound and keeps time. You tell it which notes to play and where its 126
+knobs stand. It has a clock and an arpeggiator. Modes, chords, patterns and data belong to the app: the engine
+answers "when and how it sounds", the app "what is played".
 
 ```
 each note, up to 16 at once, in two layers:
@@ -35,6 +36,10 @@ then all notes together:
   the lows and softens the highs of the whole sound. "Drift" lets each voice wander slowly in pitch and brightness.
 - **Pan.** Sweeps the sound between left and right (all notes together or each on its own), and can set the two
   layers on opposite sides.
+- **Clock.** Counts beats from the sound itself, so it does not drift. A DAW's tempo and beats drive it in the plug-in;
+  an app sets the tempo.
+- **Arpeggiator.** With it on, held keys play one at a time in step with the clock: up, down, up-down, as played or
+  random, over 1 to 4 octaves. In a playing DAW its steps fall on the song's beats; otherwise they start with your key.
 - **Limiter.** Loud chords are turned down, not distorted.
 - **Ring modulator.** Multiplies everything by a sine: metallic, bell-like, alien. Its speed can climb and fall.
 - **Portamento.** A new note slides in from the one before.
@@ -57,13 +62,17 @@ then send notes. It is silent until a note arrives.
 | `set_pressure(id, amount)` | How hard one note is pressed, 0..1. `-1`: the whole keyboard. |
 | `set_sustain(down)` | The sustain pedal. |
 | `set_expression(amount)` | The expression pedal: overall level, 0..1. It starts at 1. |
+| `set_tempo(bpm)` | Beats a minute, 20 to 300. It starts at 120. `get_tempo()` reads it. |
+| `get_beat()` | The clock, in beats since the sound started, for keeping pictures in time. Updated about every hundredth of a second. |
+| `set_beat(beat)` | Moves the clock. Call it on two synths in the same frame to put them on the same beat. |
+| `note_on_beat(id, midi_note, velocity, grid, length = 0)` | Starts the note on the next beat line, lines being `grid` beats apart (1 = quarter note, 4 = a bar of 4/4). It lasts `length` beats, or with 0 until `note_off`. |
 | `set_param(index, position)` | Turns a knob. `position` is always 0..1, whatever the knob measures. |
 | `get_param(index)` | Where a knob stands, 0..1. |
-| `get_param_count()` | 122. |
+| `get_param_count()` | 126. |
 | `get_param_info(index)` | `{ "name": ..., "section": ... }`. |
 | `get_param_text(index, position)` | That position in words, such as "700 Hz" or "1.2 s". |
 | `get_preset_names()` | The ready-made sounds. |
-| `load_preset(name)` | Sets every knob except master gain. An unknown name does nothing, silently. |
+| `load_preset(name)` | Sets every knob except master gain and the arpeggiator's. An unknown name does nothing, silently. |
 
 ```gdscript
 extends Node
@@ -106,6 +115,20 @@ func turn_log(knob_name: String, value: float, low: float, high: float) -> void:
 	synth.set_param(knob[knob_name], log(value / low) / log(high / low))
 ```
 
+**Events: at once or in time.** `note_on` plays immediately, for things that should feel instant (a touch, a
+collision). `note_on_beat` waits for the next line, for things that should sound musical. A note queued with
+`note_on_beat` is cancelled by `note_off` for its id before it starts. Up to 64 notes can be waiting at once; more are dropped, so queue a bar or two ahead.
+
+```gdscript
+synth.set_tempo(72.0)
+synth.note_on_beat(1, 38, 0.6, 4.0, 4.0)    # a low D from the next bar, for one bar
+synth.note_on(2, 74, 0.8)                    # something happened: a high D right now
+
+# The arpeggiator: switch it on, then hold notes as usual. Do this after load_preset.
+turn("Arp Mode", 1, 0, 5)     # 0 off, 1 up, 2 down, 3 up-down, 4 as played, 5 random
+turn("Arp Rate", 4, 0, 8)     # 1/1, 1/2, 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32
+```
+
 Ask for knobs by name, as above. The names are unique, and new knobs are only ever added at the end.
 
 **Bending.** A note bend is per note and only reaches notes already sounding: a new note starts unbent, so bend it
@@ -114,7 +137,7 @@ sets its own "Pitch Bend Range", so set that knob after `load_preset`. Both can 
 
 **Pressure** only does something if a "After ..." knob is above zero.
 
-**A sound designed by ear** can be kept: the demo app's Save button writes all 122 knobs to `user://my_synth.json`,
+**A sound designed by ear** can be kept: the demo app's Save button writes all 126 knobs to `user://my_synth.json`,
 one `"Section / Name": position` entry each, which an app can read and apply with `set_param`, plus a `"preset"`
 entry with the name it started from. The demo's sliders
 only cover the VCO, VCF, VCF EG and VCA of layer 1. It names them by section and name, so a sound saved before the
@@ -137,15 +160,17 @@ sweep starts from, and "Portamento".
 - **Loudness:** keep "Volume" at 0 dB or below (position 0.889 or lower); above that the output can clip.
 - **In a headset**, high resonance and a loud ring modulator can be piercing. Limit the range an app may reach.
 - **Timing:** notes and knobs take effect at the start of the next block of sound (roughly a hundredth of a second),
-  and GDScript itself runs once per frame. Fine for pads and events, too loose for tight rhythm (see section 6).
+  and GDScript itself runs once per frame. For anything in rhythm use `note_on_beat` or the arpeggiator: the engine
+  starts those on the exact sample.
 - **Queue:** up to 256 note messages can wait at once; more are dropped.
 
 ## 6. Not there yet
 
-- **No clock.** Nothing keeps tempo. Booking notes ahead, in beats, would be a new C++ part beside the engine. Echo
-  time and LFO speed can be set to match a tempo, but the LFO runs freely and does not lock to the beat.
-- **Mac only.** The Godot library is built for Apple Silicon, debug. A Windows build (and release builds) are needed
-  for a PC or an exported app.
+- **Delay and LFO do not follow the clock.** Delay Time and LFO Speed can be set to match a tempo, but they do not lock
+  to the beat.
+- **Tried on Mac only.** The engine is plain C++. Windows and Linux libraries are listed in `synth.gdextension` but
+  have not been built or tried; release builds are also needed for an exported app. The plug-in's panel is Mac only:
+  elsewhere a host shows the knob pages.
 - To use it in another project, that project needs `synth.gdextension` and the built library in `bin/`.
 
 ## 7. Staying in key
@@ -325,6 +350,15 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 | Pan I/II | 119 | 0 to 1 | Layer 1 to the left, layer 2 to the right |
 | Pan per note | 120 | position: 0 shared, 1 own | All notes move together, or each on its own |
 | After Pan | 121 | 0 to 1 | Pressing harder adds sweep |
+
+### Arpeggiator
+
+| Knob | # | Range | What it does |
+|---|---|---|---|
+| Arp Mode | 122 | 0 off, 1 up, 2 down, 3 up-down, 4 as played, 5 random | Switches it on and sets the order |
+| Arp Rate | 123 | 0 to 8, whole steps: 1/1 to 1/32 | Length of a step |
+| Arp Octaves | 124 | 1 to 4, whole steps | How far the pattern climbs |
+| Arp Gate | 125 | 0.05 to 1 | How much of each step the note is held |
 
 ### Output and pedals
 

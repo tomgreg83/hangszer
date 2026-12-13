@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "../engine/synth.h"    // for what only an app can ask of the engine
 #include "../engine/presets.h"
 
 static int failed = 0;
@@ -80,6 +81,7 @@ static void preset(const char *name) {
 
 static const int RATE = 48000;
 static std::vector<float> last_right;    // the right channel of the latest run
+static const clap_event_transport_t *song = nullptr;    // the DAW's tempo and place, when a test plays one
 
 static std::vector<float> run(const clap_plugin_t *plugin, double seconds) {
 	const int frames = static_cast<int>(seconds * RATE);
@@ -95,6 +97,7 @@ static std::vector<float> run(const clap_plugin_t *plugin, double seconds) {
 	block.audio_outputs = &out;
 	block.audio_outputs_count = 1;
 	block.in_events = &IN;
+	block.transport = song;
 	plugin->process(plugin, &block);
 	events.clear();
 	last_right = right;
@@ -221,7 +224,7 @@ int main(int argc, char **argv) {
 	const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
 	const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
 	const auto *pages = static_cast<const clap_plugin_remote_controls_t *>(plugin->get_extension(plugin, CLAP_EXT_REMOTE_CONTROLS));
-	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 18);
+	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 19);
 	expect("it has every knob", params->count(plugin) == synth::PARAM_COUNT, params->count(plugin));
 	char text[64];
 	params->value_to_text(plugin, synth::LP_CUTOFF, synth::default_position(synth::LP_CUTOFF), text, sizeof(text));
@@ -745,6 +748,55 @@ int main(int argc, char **argv) {
 
 	plugin->stop_processing(plugin);
 	plugin->deactivate(plugin);
+	{    // the arpeggiator, following a DAW that plays at 150 beats a minute: a quarter note every 0.4 s
+		plugin->reset(plugin);
+		preset("Pure sine");
+		for (auto &change : { std::pair<int, float>{ synth::ARP_MODE, 1 }, { synth::ARP_RATE, 2 }, { synth::ATTACK, 0.001f }, { synth::RELEASE, 0.005f } }) {
+			knob(change.first, synth::to_position(change.first, change.second));
+		}
+		run(plugin, 0.5);
+		clap_event_transport_t playing = {};
+		playing.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_BEATS_TIMELINE;
+		playing.tempo = 150;
+		song = &playing;
+		note(CLAP_EVENT_NOTE_ON, 67);
+		note(CLAP_EVENT_NOTE_ON, 60);
+		note(CLAP_EVENT_NOTE_ON, 64);
+		const std::vector<float> s = run(plugin, 1.4);
+		song = nullptr;
+		const double first = pitch_between(s, 0.05, 0.15), second = pitch_between(s, 0.45, 0.55), third = pitch_between(s, 0.85, 0.95);
+		expect("the arpeggiator plays the held chord from the bottom up", std::fabs(first - 261.6) < 2 && std::fabs(second - 329.6) < 2 && std::fabs(third - 392) < 2, second);
+		expect("...at the DAW's tempo, with a gap after each note", peak(s, 0.23, 0.39) < 0.001 && peak(s, 0.41, 0.5) > 0.01, peak(s, 0.23, 0.39));
+		note(CLAP_EVENT_NOTE_OFF, -1);
+		run(plugin, 0.2);
+		expect("...and stops when the keys are let go", peak(run(plugin, 1)) < 0.001);
+	}
+
+	{    // events on the beat, as an app uses them: the next chord is asked for while this one still sounds
+		static synth::Synth engine;
+		engine.set_sample_rate(RATE);
+		for (auto &change : { std::pair<int, float>{ synth::SAW, 0 }, { synth::SQUARE, 0 }, { synth::SINE, 1 }, { synth::SAW_2, 0 }, { synth::SQUARE_2, 0 }, { synth::SINE_2, 0 }, { synth::CHORUS, 0 }, { synth::REVERB, 0 }, { synth::RELEASE, 0.005f }, { synth::RELEASE_2, 0.005f } }) {
+			engine.set_param(change.first, synth::to_position(change.first, change.second));
+		}
+		std::vector<float> s;
+		auto listen = [&](double seconds) {
+			for (int i = 0; i < seconds * RATE; i++) {
+				float left, right;
+				engine.next(left, right);
+				s.push_back(left);
+			}
+		};
+		engine.set_tempo(120);    // a beat is half a second
+		listen(0.5);
+		engine.set_beat(0.2);
+		engine.note_on_beat(1, 60, 0.8f, 1.0, 1.0);    // starts 0.8 of a beat from now
+		engine.note_on_beat(1, 72, 0.8f, 2.0, 1.0);    // the same id again, a beat later
+		listen(2);
+		expect("a note waits for its beat", peak(s, 0.6, 0.89) < 0.001 && peak(s, 0.92, 1.0) > 0.01, peak(s, 0.92, 1.0));
+		expect("...and one queued behind it, with the same id, still comes", std::fabs(pitch_between(s, 1.5, 1.8) - 523.25) < 4, pitch_between(s, 1.5, 1.8));
+		expect("...and ends after its length", peak(s, 2.2, 2.5) < 0.001, peak(s, 2.2, 2.5));
+	}
+
 	plugin->destroy(plugin);
 	entry->deinit();
 	dlclose(library);

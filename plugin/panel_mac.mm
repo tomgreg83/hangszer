@@ -62,8 +62,8 @@ using panel_art::colour;
 	}
 	owner.pick(owner.context, static_cast<int>(index));
 	for (int i = 0; i < synth::PARAM_COUNT; i++) {
-		if (i == synth::MASTER_GAIN) {
-			continue;    // the loudness stays where it was set
+		if (!synth::preset_sets(i)) {
+			continue;    // the loudness and the arpeggiator stay as they were set
 		}
 		owner.grab(owner.context, i);
 		owner.turn(owner.context, i, synth::to_position(i, synth::PRESETS[index].values[i]));

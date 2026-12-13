@@ -67,7 +67,7 @@ void SynthStream::load_preset(const String &name) {
 	for (const synth::Preset &preset : synth::PRESETS) {
 		if (name == preset.name) {
 			for (int i = 0; i < synth::PARAM_COUNT; i++) {
-				if (i != synth::MASTER_GAIN) {
+				if (synth::preset_sets(i)) {
 					knobs[i] = synth::to_position(i, preset.values[i]);
 				}
 			}
@@ -86,6 +86,11 @@ void SynthStream::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("note_on", "id", "midi_note", "velocity"), &SynthStream::note_on);
 	ClassDB::bind_method(D_METHOD("note_off", "id"), &SynthStream::note_off);
 	ClassDB::bind_method(D_METHOD("move_note", "id", "midi_note"), &SynthStream::move_note);
+	ClassDB::bind_method(D_METHOD("note_on_beat", "id", "midi_note", "velocity", "grid", "length"), &SynthStream::note_on_beat, DEFVAL(0.0));
+	ClassDB::bind_method(D_METHOD("set_tempo", "bpm"), &SynthStream::set_tempo);
+	ClassDB::bind_method(D_METHOD("get_tempo"), &SynthStream::get_tempo);
+	ClassDB::bind_method(D_METHOD("get_beat"), &SynthStream::get_beat);
+	ClassDB::bind_method(D_METHOD("set_beat", "beat"), &SynthStream::set_beat);
 	ClassDB::bind_method(D_METHOD("set_pressure", "id", "amount"), &SynthStream::set_pressure);
 	ClassDB::bind_method(D_METHOD("set_note_bend", "id", "semitones"), &SynthStream::set_note_bend);
 	ClassDB::bind_method(D_METHOD("set_pitch_wheel", "amount"), &SynthStream::set_pitch_wheel);
@@ -110,6 +115,7 @@ int32_t SynthStreamPlayback::_mix(AudioFrame *buffer, float rate_scale, int32_t 
 	for (int i = 0; i < synth::PARAM_COUNT; i++) {
 		engine.set_param(i, stream->knob(i));
 	}
+	engine.set_tempo(stream->get_tempo());
 	SynthStream::Event event;
 	while (stream->pop(event)) {
 		switch (event.type) {
@@ -137,6 +143,12 @@ int32_t SynthStreamPlayback::_mix(AudioFrame *buffer, float rate_scale, int32_t 
 			case SynthStream::Event::EXPRESSION:
 				engine.set_expression(event.value);
 				break;
+			case SynthStream::Event::ON_BEAT:
+				engine.note_on_beat(event.id, event.note, event.value, event.grid, event.length);
+				break;
+			case SynthStream::Event::BEAT:
+				engine.set_beat(event.grid);
+				break;
 		}
 	}
 	for (int32_t i = 0; i < frames; i++) {
@@ -147,5 +159,6 @@ int32_t SynthStreamPlayback::_mix(AudioFrame *buffer, float rate_scale, int32_t 
 		buffer[i].left = left;
 		buffer[i].right = right;
 	}
+	stream->report_beat(engine.beat());
 	return frames;
 }

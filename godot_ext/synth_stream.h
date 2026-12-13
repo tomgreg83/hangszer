@@ -17,9 +17,10 @@ class SynthStream : public godot::AudioStream {
 
 public:
 	struct Event {
-		enum Type { ON, OFF, MOVE, PRESSURE, BEND, WHEEL, SUSTAIN, EXPRESSION } type;
+		enum Type { ON, OFF, MOVE, PRESSURE, BEND, WHEEL, SUSTAIN, EXPRESSION, ON_BEAT, BEAT } type;
 		int id, note;
 		float value;    // velocity, or the amount for the playing controls
+		double grid = 0.0, length = 0.0;    // in beats. For BEAT, `grid` is the beat to move to
 	};
 
 	SynthStream();
@@ -28,6 +29,14 @@ public:
 	void note_on(int id, int midi_note, double velocity) { push({ Event::ON, id, midi_note, static_cast<float>(velocity) }); }
 	void note_off(int id) { push({ Event::OFF, id, 0, 0.0f }); }
 	void move_note(int id, int midi_note) { push({ Event::MOVE, id, midi_note, 0.0f }); }
+
+	// Time. The tempo is in beats a minute; the engine counts the beats from the sound itself.
+	void note_on_beat(int id, int midi_note, double velocity, double grid, double length) { push({ Event::ON_BEAT, id, midi_note, static_cast<float>(velocity), grid, length }); }
+	void set_tempo(double bpm) { tempo = bpm; }
+	double get_tempo() const { return tempo; }
+	double get_beat() const { return heard_beat; }    // as far as the sound has been made
+	void set_beat(double beat) { push({ Event::BEAT, 0, 0, 0.0f, beat, 0.0 }); }
+	void report_beat(double beat) { heard_beat = beat; }
 
 	// The playing controls. Set a note's pressure and bend after its note_on, which starts them at nothing.
 	// An id below 0 means the whole keyboard (pressure) or every sounding note (bend).
@@ -58,6 +67,7 @@ private:
 	std::array<std::atomic<float>, synth::PARAM_COUNT> knobs;
 	std::array<Event, QUEUE> queue{};
 	std::atomic<unsigned> written{ 0 }, read{ 0 };
+	std::atomic<double> tempo{ 120.0 }, heard_beat{ 0.0 };
 
 	void push(const Event &event);
 };
