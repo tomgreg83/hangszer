@@ -2,7 +2,8 @@ extends Node3D
 ## Flat-screen demo, to hear the instrument without VR.
 ## Play notes with  A S D F G H J K L ;   Switch mode with the number keys 1-7.
 ## Z / X: octave down / up.  Enter: full screen on / off.  Esc: leave full screen.
-## Hold T: the C++ test tone (only where the engine has been compiled, see SConstruct).
+## The button at the top right switches between the C++ synth and the older overtone sound. The synth is there
+## only where the engine has been compiled (see SConstruct).
 
 const MODE_NAMES := ["ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian"]
 const NOTE_NAMES := ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -13,38 +14,90 @@ const DEFAULT_ASPECT := 1152.0 / 648.0
 @onready var instrument: Node3D = $Instrument
 @onready var label: Label = $Label
 
-var _cpp_tone: AudioStreamPlayer    # stays empty on a computer without the compiled engine
+var _synth: AudioStream             # these two stay empty on a computer without the compiled engine
+var _synth_panel: PanelContainer
+var _recipe_panel: PanelContainer
+var _sound_button: Button
+var _using_synth := false
 
 
 func _ready() -> void:
-	instrument.note_on.connect(func(_note, key): instrument.get_child(key).position.y = -0.02)    # the key dips
-	instrument.note_off.connect(func(_note, key): instrument.get_child(key).position.y = 0.0)
+	instrument.note_on.connect(_on_note_on)
+	instrument.note_off.connect(_on_note_off)
+	instrument.note_moved.connect(func(note, key):
+		if _using_synth:
+			_synth.move_note(key, note))
 	state.changed.connect(_show_mode)
-	if ClassDB.class_exists("ToneStream"):
-		_cpp_tone = AudioStreamPlayer.new()
-		_cpp_tone.stream = ClassDB.instantiate("ToneStream")
-		add_child(_cpp_tone)
 	_show_mode()
 
 	label.offset_right = 600.0    # leave the right side free for the sound panel
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var panel: PanelContainer = load("res://recipe_panel.gd").new()
-	panel.instrument = instrument
-	layer.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	_recipe_panel = load("res://recipe_panel.gd").new()
+	_recipe_panel.instrument = instrument
+	layer.add_child(_recipe_panel)
+	_recipe_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	_recipe_panel.offset_top += 80.0       # below the two buttons
+	_recipe_panel.offset_bottom += 80.0
 
-	var full_screen := Button.new()
-	full_screen.name = "FullScreen"
-	full_screen.text = "Full screen"
-	full_screen.focus_mode = Control.FOCUS_NONE    # so Enter and the note keys never press it by accident
-	full_screen.pressed.connect(_toggle_full_screen)
-	layer.add_child(full_screen)
-	full_screen.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	var buttons := VBoxContainer.new()
+	layer.add_child(buttons)
+	_sound_button = _add_button(buttons, "SoundSwitch", func(): _use_synth(not _using_synth))
+	_add_button(buttons, "FullScreen", _toggle_full_screen).text = "Full screen"
+
+	if ClassDB.class_exists("SynthStream"):
+		_synth = ClassDB.instantiate("SynthStream")
+		var player := AudioStreamPlayer.new()
+		player.stream = _synth
+		add_child(player)
+		player.play()                      # it runs all the time and is silent until a note arrives
+		_synth_panel = load("res://synth_panel.gd").new()
+		_synth_panel.synth = _synth
+		layer.add_child(_synth_panel)
+		_synth_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 8)
+		_synth_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_synth_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_use_synth(_synth != null)
+	buttons.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
+	buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 	get_viewport().size_changed.connect(_fit_camera)
 	_fit_camera()
+
+
+func _add_button(parent: Control, node_name: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.name = node_name
+	button.focus_mode = Control.FOCUS_NONE    # so Enter and the note keys never press it by accident
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+
+func _use_synth(on: bool) -> void:
+	for key in instrument.get_child_count():    # nothing may be left hanging in the sound we leave
+		instrument.release(key)
+	_using_synth = on and _synth != null
+	instrument.own_sound = not _using_synth
+	if _synth_panel:
+		_synth_panel.visible = _using_synth
+	_recipe_panel.visible = not _using_synth
+	_sound_button.visible = _synth != null
+	_sound_button.text = "Sound: synth" if _using_synth else "Sound: overtones"
+	$Camera3D.v_offset = -0.12 if _using_synth else 0.0    # lifts the keys clear of the synth's sliders
+
+
+func _on_note_on(note: int, key: int) -> void:
+	instrument.get_child(key).position.y = -0.02    # the key dips
+	if _using_synth:
+		_synth.note_on(key, note, 1.0)
+
+
+func _on_note_off(_note: int, key: int) -> void:
+	instrument.get_child(key).position.y = 0.0
+	if _using_synth:
+		_synth.note_off(key)
 
 
 ## Keeps all the keys in view: a window narrower than the default shape holds the width instead of the height.
@@ -74,8 +127,6 @@ func _show_mode() -> void:
 	label.text = "%s %s   -   octave %d\nkeys play %s to %s\n\nPlay:  A S D F G H J K L ;\nOctave:  Z down,  X up\nMode:  1 ionian  2 dorian  3 phrygian  4 lydian  5 mixolydian  6 aeolian  7 locrian\nFull screen:  Enter  (Esc to leave)" % [
 		NOTE_NAMES[posmod(state.root_note, 12)], state.mode, floori(lowest / 12.0) - 1,
 		_note_name(lowest), _note_name(instrument.note_for_key(instrument.get_child_count() - 1))]
-	if _cpp_tone:
-		label.text += "\nC++ test tone:  hold T"
 
 
 func _shift_octave(by: int) -> void:
@@ -87,11 +138,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var e := event as InputEventKey
 	if e == null or e.echo or e.is_command_or_control_pressed():
 		return
-	if _cpp_tone and e.physical_keycode == KEY_T:
-		if e.pressed:
-			_cpp_tone.play()
-		else:
-			_cpp_tone.stop()
 	if not e.pressed:
 		return
 	var number := e.physical_keycode - KEY_1    # 0 for the "1" key, 1 for "2", ...

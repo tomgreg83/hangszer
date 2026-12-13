@@ -1,13 +1,13 @@
 #include <godot_cpp/godot.hpp>
 
-#include "tone_stream.h"
+#include "synth_stream.h"
 
 using namespace godot;
 
 static void initialize_synth(ModuleInitializationLevel level) {
 	if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		GDREGISTER_CLASS(ToneStream);
-		GDREGISTER_CLASS(ToneStreamPlayback);
+		GDREGISTER_CLASS(SynthStream);
+		GDREGISTER_CLASS(SynthStreamPlayback);
 	}
 }
 

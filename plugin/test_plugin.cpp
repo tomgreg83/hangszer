@@ -1,60 +1,100 @@
-// Headless check of the plug-in: loads it the way a DAW does, sends notes and measures the sound.
+// Headless check of the plug-in: loads it the way a DAW does, sends notes and knob moves, and measures the sound.
 #include <clap/clap.h>
 #include <dlfcn.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <vector>
 
+#include "../engine/params.h"
+
 static int failed = 0;
-static void expect(const char *name, bool ok, double value) {
+static void expect(const char *name, bool ok, double value = 0) {
 	std::printf("%s  %s   %.3f\n", ok ? "PASS" : "FAIL", name, value);
 	failed += ok ? 0 : 1;
 }
 
-static std::vector<clap_event_note_t> events;
+union Event {
+	clap_event_header_t header;
+	clap_event_note_t note;
+	clap_event_param_value_t param;
+};
+static std::vector<Event> events;
 static uint32_t event_count(const clap_input_events_t *) { return events.size(); }
 static const clap_event_header_t *event_get(const clap_input_events_t *, uint32_t i) { return &events[i].header; }
+static const clap_input_events_t IN = { nullptr, event_count, event_get };
 
-static void add(uint16_t type, int key, uint32_t time) {
-	clap_event_note_t e = {};
-	e.header = { sizeof(e), time, CLAP_CORE_EVENT_SPACE_ID, type, 0 };
-	e.note_id = -1;
-	e.key = static_cast<int16_t>(key);
-	e.velocity = 1.0;
+static void note(uint16_t type, int key, uint32_t time = 0) {
+	Event e = {};
+	e.note.header = { sizeof(e.note), time, CLAP_CORE_EVENT_SPACE_ID, type, 0 };
+	e.note.note_id = -1;
+	e.note.key = static_cast<int16_t>(key);
+	e.note.velocity = 1.0;
 	events.push_back(e);
+}
+
+static void knob(int id, double position) {
+	Event e = {};
+	e.param.header = { sizeof(e.param), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 };
+	e.param.param_id = id;
+	e.param.value = position;
+	events.push_back(e);
+}
+
+static void preset(const char *name) {
+	for (int p = 0; p < synth::PRESET_COUNT; p++) {
+		if (!std::strcmp(synth::PRESETS[p].name, name)) {
+			for (int i = 0; i < synth::PARAM_COUNT; i++) {
+				knob(i, synth::to_position(i, synth::PRESETS[p].values[i]));
+			}
+		}
+	}
 }
 
 static const int RATE = 48000;
 
-static std::vector<float> run(const clap_plugin_t *plugin, int frames) {
+static std::vector<float> run(const clap_plugin_t *plugin, double seconds) {
+	const int frames = static_cast<int>(seconds * RATE);
 	std::vector<float> left(frames), right(frames);
 	float *channels[2] = { left.data(), right.data() };
 	clap_audio_buffer_t out = {};
 	out.data32 = channels;
 	out.channel_count = 2;
-	clap_input_events_t in = { nullptr, event_count, event_get };
 	clap_process_t block = {};
 	block.frames_count = frames;
 	block.audio_outputs = &out;
 	block.audio_outputs_count = 1;
-	block.in_events = &in;
+	block.in_events = &IN;
 	plugin->process(plugin, &block);
 	events.clear();
 	return left;
 }
 
-static float peak(const std::vector<float> &s, int from, int to) {
+static float peak(const std::vector<float> &s, double from = 0, double to = -1) {
 	float p = 0;
-	for (int i = from; i < to; i++) {
+	const size_t end = to < 0 ? s.size() : static_cast<size_t>(to * RATE);
+	for (size_t i = static_cast<size_t>(from * RATE); i < end; i++) {
 		p = std::fmax(p, std::fabs(s[i]));
 	}
 	return p;
 }
 
-static double pitch(const std::vector<float> &s) {
+// How bright a stretch of sound is: how much it changes from sample to sample, compared to how loud it is.
+static double brightness(const std::vector<float> &s, double from, double to) {
+	double change = 0, size = 1e-12;
+	for (size_t i = static_cast<size_t>(from * RATE) + 1; i < static_cast<size_t>(to * RATE); i++) {
+		change += (s[i] - s[i - 1]) * (s[i] - s[i - 1]);
+		size += s[i] * s[i];
+	}
+	return std::sqrt(change / size);
+}
+
+static double pitch(const std::vector<float> &s, double from = 0.1) {
 	int first = -1, last = -1, cycles = -1;
-	for (size_t i = 1; i < s.size(); i++) {
+	for (size_t i = static_cast<size_t>(from * RATE); i < s.size(); i++) {
 		if (s[i - 1] <= 0 && s[i] > 0) {
 			if (first < 0) {
 				first = i;
@@ -64,6 +104,21 @@ static double pitch(const std::vector<float> &s) {
 		}
 	}
 	return cycles > 0 ? cycles * double(RATE) / (last - first) : 0;
+}
+
+static std::string saved;
+static size_t read_at = 0;
+static int64_t write_some(const clap_ostream_t *, const void *data, uint64_t size) {
+	const uint64_t n = size < 7 ? size : 7;    // hosts may take only part at a time
+	saved.append(static_cast<const char *>(data), n);
+	return n;
+}
+static int64_t read_some(const clap_istream_t *, void *data, uint64_t size) {
+	uint64_t n = size < 5 ? size : 5;
+	n = read_at + n > saved.size() ? saved.size() - read_at : n;
+	std::memcpy(data, saved.data() + read_at, n);
+	read_at += n;
+	return n;
 }
 
 int main(int argc, char **argv) {
@@ -78,33 +133,114 @@ int main(int argc, char **argv) {
 	clap_host_t host = {};
 	host.clap_version = CLAP_VERSION_INIT;
 	const clap_plugin_t *plugin = factory->create_plugin(factory, &host, factory->get_plugin_descriptor(factory, 0)->id);
-	expect("the plug-in can be created", plugin && plugin->init(plugin) && plugin->activate(plugin, RATE, 1, RATE) && plugin->start_processing(plugin), 1);
+	expect("the plug-in can be created", plugin && plugin->init(plugin) && plugin->activate(plugin, RATE, 1, RATE) && plugin->start_processing(plugin));
 
-	const auto *audio = static_cast<const clap_plugin_audio_ports_t *>(plugin->get_extension(plugin, CLAP_EXT_AUDIO_PORTS));
-	const auto *notes = static_cast<const clap_plugin_note_ports_t *>(plugin->get_extension(plugin, CLAP_EXT_NOTE_PORTS));
-	expect("it has one audio output and one note input", audio && notes && audio->count(plugin, false) == 1 && notes->count(plugin, true) == 1, 1);
+	const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
+	const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
+	const auto *pages = static_cast<const clap_plugin_remote_controls_t *>(plugin->get_extension(plugin, CLAP_EXT_REMOTE_CONTROLS));
+	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 4);
+	expect("it has every knob", params->count(plugin) == synth::PARAM_COUNT, params->count(plugin));
+	char text[64];
+	params->value_to_text(plugin, synth::LP_CUTOFF, synth::default_position(synth::LP_CUTOFF), text, sizeof(text));
+	expect("knobs read in real units (700 Hz)", !std::strcmp(text, "700 Hz"));
 
-	expect("silent with no notes", peak(run(plugin, RATE / 4), 0, RATE / 4) == 0, 0);
+	expect("silent with no notes", peak(run(plugin, 0.25)) == 0);
 
-	add(CLAP_EVENT_NOTE_ON, 69, 1000);
-	std::vector<float> s = run(plugin, RATE);
-	expect("silent before the note's exact start", peak(s, 0, 1000) == 0, peak(s, 0, 1000));
-	expect("A4 sounds", peak(s, 2000, RATE) > 0.2, peak(s, 2000, RATE));
+	preset("Pure sine");
+	note(CLAP_EVENT_NOTE_ON, 69, 1000);
+	std::vector<float> s = run(plugin, 1);
+	expect("silent before the note's exact start", peak(s, 0, 1000.0 / RATE) == 0);
+	expect("A4 sounds", peak(s, 0.1) > 0.05, peak(s, 0.1));
 	expect("A4 is 440 Hz", std::fabs(pitch(s) - 440.0) < 0.5, pitch(s));
+	note(CLAP_EVENT_NOTE_OFF, 69);
+	s = run(plugin, 0.5);
+	expect("silent after the note is let go", peak(s, 0.2) == 0, peak(s, 0.2));
 
-	add(CLAP_EVENT_NOTE_OFF, 69, 0);
-	s = run(plugin, RATE / 4);
-	expect("silent after the note is let go", peak(s, RATE / 10, RATE / 4) == 0, peak(s, RATE / 10, RATE / 4));
+	preset("Pure sine");
+	knob(synth::SINE, 0);
+	knob(synth::SAW, 1);
+	knob(synth::LP_CUTOFF, synth::to_position(synth::LP_CUTOFF, 300));
+	note(CLAP_EVENT_NOTE_ON, 48);
+	s = run(plugin, 0.5);
+	const double dull = brightness(s, 0.2, 0.5);
+	knob(synth::LP_CUTOFF, 1);
+	s = run(plugin, 0.5);
+	expect("opening the low filter makes it brighter", brightness(s, 0.2, 0.5) > dull * 3, brightness(s, 0.2, 0.5) / dull);
+	const double full = brightness(s, 0.2, 0.5);
+	knob(synth::HP_CUTOFF, synth::to_position(synth::HP_CUTOFF, 2000));
+	s = run(plugin, 0.5);
+	expect("raising the high filter thins it", brightness(s, 0.2, 0.5) > full * 1.5, brightness(s, 0.2, 0.5) / full);
+	note(CLAP_EVENT_NOTE_OFF, 48);
+	run(plugin, 0.5);
 
-	add(CLAP_EVENT_NOTE_ON, 60, 0);
-	s = run(plugin, RATE);
-	expect("middle C is 261.63 Hz", std::fabs(pitch(s) - 261.63) < 0.5, pitch(s));
-	add(CLAP_EVENT_NOTE_ON, 67, 0);
-	s = run(plugin, RATE);
-	expect("two notes sound together", peak(s, 1000, RATE) > 0.4, peak(s, 1000, RATE));
-	add(CLAP_EVENT_NOTE_OFF, 60, 0);
-	s = run(plugin, RATE);
-	expect("letting one go leaves the other", std::fabs(pitch(std::vector<float>(s.begin() + 1000, s.end())) - 392.0) < 0.5, pitch(std::vector<float>(s.begin() + 1000, s.end())));
+	preset("Pure sine");
+	knob(synth::SINE, 0);
+	knob(synth::SAW, 1);
+	knob(synth::LP_CUTOFF, synth::to_position(synth::LP_CUTOFF, 400));
+	knob(synth::SWEEP_START, synth::to_position(synth::SWEEP_START, -2));
+	knob(synth::SWEEP_PEAK, synth::to_position(synth::SWEEP_PEAK, 4));
+	knob(synth::SWEEP_ATTACK, synth::to_position(synth::SWEEP_ATTACK, 1));
+	knob(synth::SWEEP_DECAY, synth::to_position(synth::SWEEP_DECAY, 1));
+	note(CLAP_EVENT_NOTE_ON, 48);
+	s = run(plugin, 3);
+	const double start = brightness(s, 0.02, 0.12), top = brightness(s, 0.9, 1.05), settled = brightness(s, 2.5, 3);
+	expect("the sweep opens up as the note is held", top > start * 3, top / start);
+	expect("...and settles back", settled < top * 0.6, settled / top);
+	note(CLAP_EVENT_NOTE_OFF, 48);
+	run(plugin, 0.5);
+
+	preset("Pure sine");
+	knob(synth::SINE, 0);
+	knob(synth::NOISE, 1);
+	note(CLAP_EVENT_NOTE_ON, 60);
+	s = run(plugin, 0.5);
+	expect("noise sounds", peak(s, 0.1) > 0.05 && brightness(s, 0.1, 0.5) > 0.5, brightness(s, 0.1, 0.5));
+	note(CLAP_EVENT_NOTE_OFF, -1);
+	run(plugin, 0.5);
+
+	// The worst case: everything full, 16 notes, both resonances up, then the other extreme.
+	for (double extreme : { 1.0, 0.0 }) {
+		for (int i = 0; i < synth::PARAM_COUNT; i++) {
+			knob(i, extreme);
+		}
+		knob(synth::ATTACK, 0);
+		knob(synth::SUSTAIN, 1);
+		knob(synth::VOLUME, 1);
+		for (int k = 0; k < 16; k++) {
+			note(CLAP_EVENT_NOTE_ON, 24 + k * 6);
+		}
+		s = run(plugin, 1);
+		bool finite = true;
+		for (float x : s) {
+			finite = finite && std::isfinite(x);
+		}
+		expect(extreme > 0 ? "all knobs at full: no broken or clipped sound" : "all knobs at zero: no broken sound", finite && peak(s) <= 1.0f, peak(s));
+		note(CLAP_EVENT_NOTE_OFF, -1);
+		run(plugin, 0.5);
+		plugin->reset(plugin);
+	}
+
+	preset("Sweep brass");
+	for (int k = 0; k < 16; k++) {
+		note(CLAP_EVENT_NOTE_ON, 40 + k);
+	}
+	const auto before = std::chrono::steady_clock::now();
+	run(plugin, 2);
+	const double share = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count() / 2.0 * 100.0;
+	expect("16 notes use little of one processor core (%)", share < 25, share);
+	plugin->reset(plugin);
+
+	preset("Slow swell");
+	run(plugin, 0.01);
+	clap_ostream_t out = { nullptr, write_some };
+	clap_istream_t in = { nullptr, read_some };
+	expect("the knobs can be saved", state->save(plugin, &out) && saved.size() == 8 + 4 * synth::PARAM_COUNT, saved.size());
+	preset("Pure sine");
+	run(plugin, 0.01);
+	double value = 0;
+	state->load(plugin, &in);
+	params->get_value(plugin, synth::LP_CUTOFF, &value);
+	expect("...and loaded back", std::fabs(value - synth::to_position(synth::LP_CUTOFF, 400)) < 1e-5, value);
 
 	plugin->stop_processing(plugin);
 	plugin->deactivate(plugin);

@@ -4,16 +4,16 @@
 set -e
 cd "$(dirname "$0")/.."
 FLAGS="-std=c++17 -O2 -Wall -arch arm64 -I thirdparty/clap/include"
-BUNDLE="bin/HangszerTestTone.clap"
+BUNDLE="bin/HangszerSynth.clap"
 mkdir -p "$BUNDLE/Contents/MacOS"
 cp plugin/Info.plist "$BUNDLE/Contents/Info.plist"
-clang++ $FLAGS -bundle -fvisibility=hidden plugin/hangszer_clap.cpp -o "$BUNDLE/Contents/MacOS/HangszerTestTone"
+clang++ $FLAGS -bundle -fvisibility=hidden plugin/hangszer_clap.cpp -o "$BUNDLE/Contents/MacOS/HangszerSynth"
 codesign --force --sign - "$BUNDLE"
 clang++ $FLAGS plugin/test_plugin.cpp -o bin/test_plugin
-perl -e 'alarm 60; exec @ARGV' bin/test_plugin "$BUNDLE/Contents/MacOS/HangszerTestTone"
+perl -e 'alarm 60; exec @ARGV' bin/test_plugin "$BUNDLE/Contents/MacOS/HangszerSynth"
 if [ "$1" = "install" ]; then
 	mkdir -p "$HOME/Library/Audio/Plug-Ins/CLAP"
-	rm -rf "$HOME/Library/Audio/Plug-Ins/CLAP/HangszerTestTone.clap"
+	rm -rf "$HOME/Library/Audio/Plug-Ins/CLAP/HangszerSynth.clap"
 	cp -R "$BUNDLE" "$HOME/Library/Audio/Plug-Ins/CLAP/"
 	echo "installed in ~/Library/Audio/Plug-Ins/CLAP"
 fi

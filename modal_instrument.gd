@@ -12,6 +12,7 @@ extends Node3D
 
 signal note_on(midi_note: int, key_index: int)    # hook sound effects, key animation or haptics here
 signal note_off(midi_note: int, key_index: int)
+signal note_moved(midi_note: int, key_index: int)    # a held key changed pitch (mode or octave switched)
 
 const MusicState := preload("res://music_state.gd")    # the modes and the degree -> note maths live there
 
@@ -55,6 +56,8 @@ const KEYBOARD_TEST_KEYS := [KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KE
 @export var attack_s: float = 0.02
 @export var release_s: float = 0.35
 @export var keyboard_test: bool = true
+## Switch off when something else makes the sound (the C++ synth, say) and listens to the note signals.
+@export var own_sound: bool = true
 
 var _tone: AudioStreamWAV
 var _harmonics: Array = []          # overtone volumes from the last recipe; empty = the original tone
@@ -95,9 +98,10 @@ func press(key: int, velocity: float = 1.0) -> void:
 	if key < 0 or key >= _players.size() or _down[key]:
 		return
 	_down[key] = true
-	_players[key].volume_db = -60.0
-	_players[key].play()
-	_fade(key, volume_db + linear_to_db(clampf(velocity, 0.05, 1.0)), attack_s, false)
+	if own_sound:
+		_players[key].volume_db = -60.0
+		_players[key].play()
+		_fade(key, volume_db + linear_to_db(clampf(velocity, 0.05, 1.0)), attack_s, false)
 	note_on.emit(note_for_key(key), key)
 
 
@@ -125,6 +129,8 @@ func retune() -> void:
 		if ratio < 0.01 or ratio > 8.0:
 			push_warning("Key %d is out of range for its sound; add a sample nearer to it, or change root_note." % key)
 		_players[key].pitch_scale = clampf(ratio, 0.01, 8.0)
+		if _down[key]:
+			note_moved.emit(note, key)
 
 
 func _nearest_sample_note(note: int) -> int:

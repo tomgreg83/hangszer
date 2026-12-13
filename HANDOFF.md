@@ -115,14 +115,13 @@ Other synths may follow. Wanted: 2 oscillators, noise, filters, LFOs, ADSR, ring
 - **Design rule:** the sound engine is plain C++ with no Godot in it. Two thin wrappers around it: a Godot GDExtension (for this app and the astronomy app, which stays GDScript) and a plug-in (CLAP first, which Bitwig supports on Linux; VST3 possible). The plug-in cannot use the Godot panel; it starts with Bitwig's own generic knobs.
 - He approved C++ and the two downloads. In `thirdparty/` (ignored by git and by Godot): godot-cpp `godot-4.5-stable` and SCons 4.11.1 (`PYTHONPATH=thirdparty/scons python3 -m SCons`). Compiler: Apple Command Line Tools, already installed. **Nothing compiled yet**; loading a 4.5-built extension in 4.7 is unproven.
 
-## First C++ test tone (2026-12-12)
-- `engine/` = plain C++ sound code (**never include Godot there**). `godot_ext/` = the Godot wrapper (`ToneStream`). `synth.gdextension` tells Godot where the compiled library is (`bin/`, not in git).
-- Build on the Mac (about 80 s the first time): `PYTHONPATH=thirdparty/scons python3 -m SCons arch=arm64 -j12`. After a fresh clone, open the project in the editor once (or run Godot with `--headless --import`) so it notices the extension.
-- Hold T in the demo for a 440 Hz sine. `test_demo.gd` checks the pitch (439.99 Hz measured). Built against godot-cpp 4.5, loads fine in Godot 4.7.1.
-- A computer without the build (PC, cloud session) needs `thirdparty/` and a build; `synth.gdextension` has only the macOS Apple-chip line so far, so Windows needs its own line.
-
-## First plug-in (2026-12-12)
-- `plugin/hangszer_clap.cpp` = CLAP wrapper ("Hangszer Test Tone"), `engine/voices.h` = 16 notes at once (shared engine). No own panel.
-- `sh plugin/build_mac.sh` builds into `bin/` and runs the headless test (`plugin/test_plugin.cpp`, all passing). Add `install` to copy it to `~/Library/Audio/Plug-Ins/CLAP/` (done on the Mac). Needs CLAP 1.2.11 in `thirdparty/clap` (MIT, github.com/free-audio/clap).
-- Tried in Bitwig 6.1.10 on the Mac by Tamas (2026-12-12): it works. Windows and Linux builds are not written yet.
-- Next, after he has tried it: the CS-80-style layer with the sweep.
+## Synth layer 1 (2026-12-12), in Godot and in Bitwig
+- `engine/` = plain C++ (**never include Godot or plug-in code there**). `params.h` lists every knob once (0..1 outside) and the ready-made sounds; the Godot panel and Bitwig's knobs are built from it. **Only append new knobs at the end** (saved sounds and DAW projects use the order). `synth.h`: saw, square, sine, noise -> high-pass -> low-pass -> volume, a sweep moving both filters, 16 notes.
+- Godot: `godot_ext/` (`SynthStream`), `synth_panel.gd` (sliders). The demo's button at the top right switches between this synth and the older overtone sound. The mode instrument only sends note signals (`own_sound` off), so the astronomy app can connect the two the same way.
+- Plug-in: `plugin/hangszer_clap.cpp`, "Hangszer Synth" (knob pages, saves with the project).
+- **One installed copy**, `~/Library/Audio/Plug-Ins/CLAP/HangszerSynth.clap`. After engine changes: `sh plugin/build_mac.sh install` (tests, then replaces it); he restarts Bitwig. The old test tone plug-in is removed.
+- Godot build (Mac): `PYTHONPATH=thirdparty/scons python3 -m SCons arch=arm64 -j12`; built against godot-cpp 4.5, runs in 4.7.1. After a fresh clone open the project once in the editor (or `--headless --import`). CLAP 1.2.11 in `thirdparty/clap`.
+- All tests pass headless (plug-in test + four Godot tests). 16 notes use about 1.5% of one core on the M5 Pro. He played it in Bitwig (2026-12-12): knobs work, but the sound is far duller than the CS-80 (one layer, one shared pitch, nothing moves, no chorus or stereo).
+- Not done: Windows/Linux builds (`synth.gdextension` has only the Mac line), a designed plug-in panel.
+- **The goal is knobs:** he designs his own sounds with them, in the app and the plug-in. Do not treat tuning as back-and-forth between him and Claude; add controls that widen the range.
+- Proposed next (not agreed): second layer with detune, LFO movement (pulse width, pitch, filter), chorus in stereo. Then ring modulator, key pressure.

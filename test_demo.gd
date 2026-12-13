@@ -52,6 +52,7 @@ func _init() -> void:
 	var inst: Node3D = demo.get_node("Instrument")
 	var state: Node = demo.get_node("MusicState")
 	var to_hz: Callable = state.get_script().note_to_hz
+	demo._use_synth(false)    # first the overtone sound; the synth is checked further down
 
 	expect("the scene has 10 keys", inst._players.size() == 10, str(inst._players.size()))
 	expect("the instrument is linked to the music state", inst.state == state)
@@ -132,23 +133,76 @@ func _init() -> void:
 		expect("all keys on screen in a %d x %d window" % [shape.x, shape.y], inside, str(area.size))
 	expect("there is a full screen button that leaves the keyboard alone", demo.find_child("FullScreen", true, false).focus_mode == Control.FOCUS_NONE)
 
-	# The C++ engine: hold T.
-	if not ClassDB.class_exists("ToneStream"):
+	# The C++ synth.
+	if not ClassDB.class_exists("SynthStream"):
 		print("SKIP  the C++ engine is not compiled on this computer")
 	else:
 		root.size = Vector2i(1152, 648)
-		expect("the label mentions the C++ tone", demo.get_node("Label").text.contains("hold T"))
+		inst.octave_shift = 0
 		await create_timer(0.6).timeout
-		key_event(KEY_T, true)
+		demo._use_synth(true)
+		var synth: Object = demo._synth
+		var panel: PanelContainer = demo._synth_panel
+		synth.load_preset("Pure sine")
+		panel.refresh()
+		key_event(KEY_A, true)
 		heard = await listen()
-		expect("holding T plays the C++ tone", heard[0] > 0.05, "level %.3f" % heard[0])
-		expect("the C++ tone is A4, 440 Hz", absf(heard[1] - 440.0) < 1.0, "%.2f Hz" % heard[1])
-		key_event(KEY_T, false)
+		expect("the synth plays the key's note, D3", heard[0] > 0.02 and absf(heard[1] - to_hz.call(50)) < 1.0, "%.2f Hz" % heard[1])
+		expect("only the synth sounds, not the old tone too", not inst._players[0].playing)
+		tap.call(KEY_X)
+		heard = await listen()
+		expect("a held note moves up with the octave", absf(heard[1] - to_hz.call(62)) < 2.0, "%.2f Hz" % heard[1])
+		key_event(KEY_A, false)
 		await create_timer(0.3).timeout
 		silence = await listen()
-		expect("silent after letting go of T", silence[0] < 0.001, str(silence[0]))
+		expect("...and stops when let go (no stuck note)", silence[0] < 0.001, str(silence[0]))
+		tap.call(KEY_Z)
+
+		synth.load_preset("Sweep brass")
+		for k in [KEY_A, KEY_D, KEY_G, KEY_J, KEY_L]:
+			key_event(k, true)
+		await create_timer(0.6).timeout
+		heard = await listen()
+		expect("a five note chord sounds without clipping", heard[0] > 0.05 and heard[0] < 0.95, "level %.3f" % heard[0])
+		demo._use_synth(false)    # switching sound while keys are held
+		demo._use_synth(true)
+		await create_timer(3.0).timeout
+		silence = await listen()
+		expect("switching sounds leaves nothing hanging", silence[0] < 0.005, str(silence[0]))
+		for k in [KEY_A, KEY_D, KEY_G, KEY_J, KEY_L]:
+			key_event(k, false)
+
+		var sliders: Array = panel._sliders
+		expect("a slider for every knob", sliders.size() == synth.get_param_count() and sliders.size() == 19, str(sliders.size()))
+		expect("no control takes the keyboard", sliders.all(func(x): return x.focus_mode == Control.FOCUS_NONE) and panel._presets.focus_mode == Control.FOCUS_NONE)
+		sliders[7].value = 0.25
+		expect("moving a slider turns the knob", is_equal_approx(synth.get_param(7), 0.25))
+		panel.save_path = "user://test_synth_sound.json"
+		panel.save()
+		synth.load_preset("Wind")
+		panel.load_saved()
+		expect("Save then Load brings back the sound", is_equal_approx(synth.get_param(7), 0.25) and is_equal_approx(sliders[7].value, 0.25))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(panel.save_path))
+
+		# Layout: nothing on top of anything else, at the default size and others.
+		for shape in [Vector2i(1152, 648), Vector2i(600, 900), Vector2i(1800, 600)]:
+			root.size = shape
+			await process_frame
+			await process_frame
+			var area := root.get_visible_rect()
+			var slider_box := panel.get_global_rect()
+			var label_bottom: float = demo.get_node("Label").get_global_rect().end.y
+			var lowest := 0.0
+			var highest := area.size.y
+			for i in 10:
+				for z in [-0.15, 0.15]:
+					var at := cam.unproject_position(inst.get_child(i).global_position + Vector3(0, 0, z))
+					lowest = maxf(lowest, at.y)
+					highest = minf(highest, at.y)
+			expect("panel fits, keys are clear of it and of the text, %d x %d" % [shape.x, shape.y], area.encloses(slider_box) and lowest < slider_box.position.y and highest > label_bottom, "text ends %d, keys %d to %d, panel from %d, width %d of %d" % [label_bottom, highest, lowest, slider_box.position.y, slider_box.size.x, area.size.x])
 
 	demo.free()
+	await create_timer(0.2).timeout    # let the audio thread drop the synth before quitting
 	AudioServer.remove_bus_effect(0, 0)
 	print("all passed" if failed == 0 else "%d FAILED" % failed)
 	quit(1 if failed else 0)
