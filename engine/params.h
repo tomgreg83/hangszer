@@ -33,6 +33,24 @@ enum Id {
 	GLIDE, GLIDE_STEPS,
 	// The loudness of the whole instrument. Ready-made sounds leave it alone.
 	MASTER_GAIN,
+	// Added later, so they come after the master gain. Where a preset leaves them at zero they change nothing.
+	// How much the 16 voices differ from each other, and stay that way.
+	VARY_PITCH, VARY_WIDTH, VARY_CUTOFF, VARY_RESO, VARY_TIMES, VARY_TOUCH,
+	// The LFO's shape, and whether every note has its own.
+	LFO_SHAPE, LFO_OWN,
+	// What playing harder does, beyond brightness and loudness.
+	HIT_BEND, PRESS_SPEED, PRESS_VIBRATO, PRESS_WAH,
+	// Volume swinging, together or from side to side.
+	TREMOLO, TREMOLO_SPEED, TREMOLO_WIDTH,
+	// More from the sources and filters.
+	WAVE_CURVE, TRIANGLE, TRIANGLE_2, SLOPE, SLOPE_2,
+	OCTAVE_1, FIFTH, FIFTH_2,
+	// Several voices on one key.
+	UNISON, UNISON_DETUNE,
+	// Brightness and loudness towards the two ends of the keyboard.
+	LOW_BRIGHT, HIGH_BRIGHT, LOW_LOUD, HIGH_LOUD,
+	// Only the latest chord rings on, and what the expression pedal does to the filters.
+	SUSTAIN_MODE, PEDAL_WAH,
 	PARAM_COUNT
 };
 inline constexpr int LAYER_SIZE = SAW_2 - SAW;
@@ -40,7 +58,8 @@ inline constexpr int TOUCH_SIZE = HIT_BRIGHT_2 - HIT_BRIGHT;
 
 // LOG: the same knob distance multiplies by the same amount (for Hz and seconds). SQUARED: finer near zero, and can be zero.
 enum Curve { LINEAR, LOG, SQUARED };
-enum Unit { PERCENT, HERTZ, OCTAVES, SECONDS, CENTS, WHOLE_OCTAVES, SEMITONES, PER_OCTAVE, SMOOTH_OR_STEPS, DECIBELS };
+enum Unit { PERCENT, HERTZ, OCTAVES, SECONDS, CENTS, WHOLE_OCTAVES, SEMITONES, PER_OCTAVE, SMOOTH_OR_STEPS, DECIBELS,
+	LFO_SHAPES, SHARED_OR_OWN, FILTER_SLOPE, OFF_OR_FIFTH, VOICE_COUNT, SUSTAIN_KIND };
 
 struct Param {
 	const char *name;
@@ -128,56 +147,45 @@ inline const Param PARAMS[PARAM_COUNT] = {
 	{ "Glide steps", "Glide", 0, 1, LINEAR, SMOOTH_OR_STEPS },
 
 	{ "Master gain", "Output", -48, 6, LINEAR, DECIBELS },
+
+	{ "Vary pitch", "Voices", 0, 1, SQUARED, PERCENT },
+	{ "Vary width", "Voices", 0, 1, SQUARED, PERCENT },
+	{ "Vary cut-off", "Voices", 0, 1, SQUARED, PERCENT },
+	{ "Vary reso", "Voices", 0, 1, SQUARED, PERCENT },
+	{ "Vary times", "Voices", 0, 1, SQUARED, PERCENT },
+	{ "Vary touch", "Voices", 0, 1, SQUARED, PERCENT },
+	{ "LFO shape", "Motion", 0, 4, LINEAR, LFO_SHAPES },
+	{ "LFO per note", "Motion", 0, 1, LINEAR, SHARED_OR_OWN },
+	{ "Hit to bend", "Touch", 0, 700, SQUARED, CENTS },
+	{ "Press to LFO speed", "Touch", 0, 3, LINEAR, OCTAVES },
+	{ "Press to vibrato", "Touch", 0, 100, SQUARED, CENTS },
+	{ "Press to wah", "Touch", 0, 3, LINEAR, OCTAVES },
+	{ "Tremolo", "Tremolo", 0, 1, LINEAR, PERCENT },
+	{ "Tremolo speed", "Tremolo", 0.5f, 14, LOG, HERTZ },
+	{ "Tremolo width", "Tremolo", 0, 1, LINEAR, PERCENT },
+	{ "Wave curve", "Wave", 0, 1, LINEAR, PERCENT },
+	{ "Triangle", "Wave", 0, 1, LINEAR, PERCENT },
+	{ "2 Triangle", "2 Wave", 0, 1, LINEAR, PERCENT },
+	{ "Slope", "Slope", 0, 1, LINEAR, FILTER_SLOPE },
+	{ "2 Slope", "2 Slope", 0, 1, LINEAR, FILTER_SLOPE },
+	{ "Octave", "Layers", -2, 2, LINEAR, WHOLE_OCTAVES },
+	{ "Fifth", "Layers", 0, 1, LINEAR, OFF_OR_FIFTH },
+	{ "2 Fifth", "Layers", 0, 1, LINEAR, OFF_OR_FIFTH },
+	{ "Unison", "Voices", 1, 4, LINEAR, VOICE_COUNT },
+	{ "Unison detune", "Voices", 0, 50, LINEAR, CENTS },
+	{ "Low keys bright", "Keyboard", -2, 2, LINEAR, OCTAVES },
+	{ "High keys bright", "Keyboard", -2, 2, LINEAR, OCTAVES },
+	{ "Low keys loud", "Keyboard", -1, 1, LINEAR, PERCENT },
+	{ "High keys loud", "Keyboard", -1, 1, LINEAR, PERCENT },
+	{ "Sustain kind", "Pedals", 0, 1, LINEAR, SUSTAIN_KIND },
+	{ "Pedal to wah", "Pedals", 0, 4, LINEAR, OCTAVES },
 };
 
-// Ready-made sounds, in real values: layer 1, layer 2, then the shared controls, in the order of the list above.
-// After those come the touch controls of layer 1 and of layer 2, then the master ones, ring and glide.
-// Master gain is left out of them: that makes it 0 dB, and choosing a sound does not move it.
-// The first one is what the synth starts with.
-struct Preset {
-	const char *name;
-	float values[PARAM_COUNT];
-};
-
-inline const Preset PRESETS[] = {
-	{ "Sweep brass", {
-			0.8f, 0.3f, 0.35f, 0.2f, 0, 30, 0.1f, 700, 0.45f, -2, 3, 0.9f, 2.5f, 1.2f, 0.08f, 1.0f, 0.8f, 1.2f, 0.7f,
-			0.8f, 0.4f, 0.3f, 0, 0, 60, 0.1f, 900, 0.35f, -2, 3, 1.3f, 3, 1.4f, 0.12f, 1.2f, 0.8f, 1.4f, 0.55f,
-			9, 0, 0.6f, 0.4f, 0.9f, 0.5f, 5, 0, 0, 0, 0.5f, 0.6f,
-			1.5f, 0.7f, 1.5f, 0.3f, 1.2f, 0.7f, 1.2f, 0.3f, 1, 0.3f, 0, 0, 2,
-			0, 100, 0, 0.005f, 1, 0, 0 } },
-	{ "Slow swell", {
-			0.8f, 0.5f, 0.25f, 0.3f, 0, 80, 0.2f, 400, 0.65f, -3, 4, 3.5f, 5, 3, 1.5f, 2, 0.9f, 3, 0.7f,
-			0.7f, 0.3f, 0.4f, 0.4f, 0, 40, 0.1f, 300, 0.55f, -2, 3.5f, 5, 6, 3, 2.5f, 2, 0.9f, 3.5f, 0.6f,
-			12, -1, 0.25f, 0.5f, 0.4f, 0.6f, 0.2f, 0, 0.3f, 0, 0.7f, 0.35f,
-			1, 0.5f, 2, 0.5f, 1, 0.5f, 2, 0.5f, 0.7f, 0.4f, 0, 0, 2,
-			0, 100, 0, 0.005f, 1, 0, 0 } },
-	{ "Hollow lead", {
-			0, 1, 0.5f, 0.4f, 0, 100, 0, 2500, 0.55f, 0, 1.5f, 0.01f, 0.4f, 0.3f, 0.005f, 0.5f, 0.7f, 0.2f, 0.7f,
-			0, 0.8f, 0.25f, 0, 0, 200, 0, 3500, 0.3f, 0, 1, 0.01f, 0.5f, 0.3f, 0.005f, 0.5f, 0.6f, 0.2f, 0.3f,
-			6, 1, 1.5f, 0.3f, 2, 0.3f, 5.5f, 12, 0, 0, 0.35f, 0.8f,
-			2, 0.6f, 1.5f, 0.2f, 2, 0.6f, 1.5f, 0.2f, 1, 0.2f, 0, 0, 2,
-			0, 100, 0, 0.005f, 1, 0, 0 } },
-	{ "Wind", {
-			0, 0, 0.5f, 0, 1, 200, 0.6f, 900, 0.85f, -2, 2, 4, 6, 4, 2, 3, 0.8f, 4, 0.7f,
-			0, 0, 0.5f, 0, 1, 500, 0.5f, 2200, 0.9f, -1, 1.5f, 6, 7, 5, 3, 3, 0.8f, 5, 0.4f,
-			0, 0, 1, 0, 1, 0, 0.12f, 0, 0.8f, 0.3f, 0.8f, 0.2f,
-			1, 0.7f, 2, 0.5f, 1, 0.7f, 2, 0.5f, 1, 0.3f, 0, 0, 2,
-			0, 100, 0, 0.005f, 1, 0, 0 } },
-	{ "Gong", {
-			0, 0, 0.5f, 1, 0, 20, 0, 6000, 0.2f, 0, 0, 0.005f, 0.02f, 0.02f, 0.002f, 4, 0, 3, 0.8f,
-			0.4f, 0, 0.5f, 0, 0, 20, 0, 3000, 0.2f, 0, 2, 0.005f, 1.5f, 1, 0.002f, 2.5f, 0, 2, 0.5f,
-			7, 0, 1, 0, 1, 0, 5, 0, 0, 0, 0.3f, 0.5f,
-			1, 0.7f, 0, 0, 1, 0.7f, 0, 0, 1, 0.2f, 0, 0, 2,
-			0.8f, 280, 1, 0.005f, 1.5f, 0, 0 } },
-	{ "Pure sine", {
-			0, 0, 0.5f, 1, 0, 20, 0, 16000, 0, 0, 0, 0.005f, 0.02f, 0.02f, 0.01f, 0.02f, 1, 0.05f, 0.7f,
-			0, 0, 0.5f, 1, 0, 20, 0, 16000, 0, 0, 0, 0.005f, 0.02f, 0.02f, 0.01f, 0.02f, 1, 0.05f, 0,
-			0, 0, 1, 0, 1, 0, 5, 0, 0, 0, 0, 0.6f,
-			0, 0.7f, 0, 0, 0, 0.7f, 0, 0, 1, 0, 0, 0, 2,
-			0, 100, 0, 0.005f, 1, 0, 0 } },
-};
-inline constexpr int PRESET_COUNT = sizeof(PRESETS) / sizeof(PRESETS[0]);
+// A control that is one of two things, shown as a switch.
+inline bool is_switch(int id) {
+	const Unit unit = PARAMS[id].unit;
+	return unit == SMOOTH_OR_STEPS || unit == SHARED_OR_OWN || unit == FILTER_SLOPE || unit == OFF_OR_FIFTH || unit == SUSTAIN_KIND;
+}
 
 inline float clamp01(float x) { return x > 0.0f ? (x < 1.0f ? x : 1.0f) : 0.0f; }
 
@@ -186,7 +194,8 @@ inline float to_value(int id, float position) {
 	const Param &p = PARAMS[id];
 	const float part = p.curve == SQUARED ? position * position : position;
 	const float v = p.curve == LOG ? p.min * std::pow(p.max / p.min, position) : p.min + part * (p.max - p.min);
-	return p.unit == WHOLE_OCTAVES || p.unit == SEMITONES || p.unit == SMOOTH_OR_STEPS ? std::round(v) : v;
+	const bool whole = p.unit == WHOLE_OCTAVES || p.unit == SEMITONES || p.unit == SMOOTH_OR_STEPS || p.unit >= LFO_SHAPES;
+	return whole ? std::round(v) : v;
 }
 
 inline float to_position(int id, float value) {
@@ -197,8 +206,6 @@ inline float to_position(int id, float value) {
 	const float part = clamp01((value - p.min) / (p.max - p.min));
 	return p.curve == SQUARED ? std::sqrt(part) : part;
 }
-
-inline float default_position(int id) { return to_position(id, PRESETS[0].values[id]); }
 
 // The value as a person reads it.
 inline void to_text(int id, float position, char *out, unsigned size) {
@@ -224,6 +231,16 @@ inline void to_text(int id, float position, char *out, unsigned size) {
 				std::snprintf(out, size, "%.2f s/oct", v);
 			}
 			break;
+		case LFO_SHAPES: {
+			const char *const names[] = { "Sine", "Ramp down", "Ramp up", "Square", "Noise" };
+			std::snprintf(out, size, "%s", names[static_cast<int>(v)]);
+			break;
+		}
+		case SHARED_OR_OWN: std::snprintf(out, size, "%s", v > 0.5f ? "Own" : "Shared"); break;
+		case FILTER_SLOPE: std::snprintf(out, size, "%s", v > 0.5f ? "24 dB" : "12 dB"); break;
+		case OFF_OR_FIFTH: std::snprintf(out, size, "%s", v > 0.5f ? "+ a fifth" : "Off"); break;
+		case VOICE_COUNT: std::snprintf(out, size, "%.0f voice%s", v, v > 1 ? "s" : ""); break;
+		case SUSTAIN_KIND: std::snprintf(out, size, "%s", v > 0.5f ? "II" : "I"); break;
 		case SMOOTH_OR_STEPS: std::snprintf(out, size, "%s", v > 0.5f ? "Steps" : "Smooth"); break;
 		case DECIBELS:
 			if (v <= PARAMS[id].min) {

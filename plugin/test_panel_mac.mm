@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "panel_layout.h"
+#include "../engine/presets.h"
 
 static int failed = 0;
 static void expect(const char *name, bool ok, double value = 0) {
@@ -57,7 +58,7 @@ int main(int argc, char **argv) {
 		uint32_t width = 0, height = 0;
 		gui->get_size(plugin, &width, &height);
 		expect("the panel fits a laptop screen (width)", width > 800 && width < 1400, width);
-		expect("...and in height", height > 300 && height < 700, height);
+		expect("...and in height", height > 300 && height < 760, height);
 
 		const panel::Layout layout = panel::make_layout();
 		std::vector<int> seen(synth::PARAM_COUNT, 0);

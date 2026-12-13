@@ -206,7 +206,7 @@ inline Art paint(const panel::Layout &layout) {
 	for (int r = 0; r < 2; r++) {
 		text(r == 0 ? @"1" : @"2", MARGIN - 5, HEADER + r * ROW + SECTION_TITLE + CELL_H + GRAPH_EXTRA / 2 - 14, 24, 22, NSFontWeightHeavy, colour(0xC4C8D1));
 	}
-	text(@"1+2", MARGIN - 7, HEADER + 2 * ROW + SECTION_TITLE + 22, 30, 11, NSFontWeightHeavy, colour(0xC4C8D1));
+	text(@"1+2", MARGIN - 7, HEADER + 2 * ROW + SHARED_ROW / 2 + SECTION_TITLE + 22, 30, 11, NSFontWeightHeavy, colour(0xC4C8D1));
 
 	// The raised button the ready-made sounds menu sits on. (The view puts the menu itself on top.)
 	const NSRect button = NSMakeRect(layout.width - MARGIN - 180, 9, 180, 26);
@@ -255,7 +255,7 @@ inline Art paint(const panel::Layout &layout) {
 	// Knob bodies, their grooves and names.
 	for (const Control &control : layout.controls) {
 		const NSPoint centre = centre_of(control);
-		if (synth::PARAMS[control.id].unit != synth::SMOOTH_OR_STEPS) {
+		if (!synth::is_switch(control.id)) {
 			const float radius = control.big ? BIG_KNOB : KNOB;
 			NSBezierPath *groove = [NSBezierPath bezierPath];
 			[groove appendBezierPathWithArcWithCenter:centre radius:control.big ? BIG_RING : RING startAngle:135 endAngle:405 clockwise:NO];

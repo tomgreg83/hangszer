@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "../engine/params.h"
+#include "../engine/presets.h"
 
 static int failed = 0;
 static void expect(const char *name, bool ok, double value = 0) {
@@ -221,7 +221,7 @@ int main(int argc, char **argv) {
 	const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
 	const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
 	const auto *pages = static_cast<const clap_plugin_remote_controls_t *>(plugin->get_extension(plugin, CLAP_EXT_REMOTE_CONTROLS));
-	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 10);
+	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 14);
 	expect("it has every knob", params->count(plugin) == synth::PARAM_COUNT, params->count(plugin));
 	char text[64];
 	params->value_to_text(plugin, synth::LP_CUTOFF, synth::default_position(synth::LP_CUTOFF), text, sizeof(text));
@@ -507,6 +507,127 @@ int main(int argc, char **argv) {
 		run(plugin, 0.5);
 		plugin->reset(plugin);
 	}
+
+	// The later controls. Each voice has its own fixed differences, and notes take turns on the voices.
+	auto four_notes = [&](float vary) {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		knob(VARY_PITCH, to_position(VARY_PITCH, vary));
+		double low = 1e9, high = 0;
+		for (int i = 0; i < 4; i++) {
+			note(CLAP_EVENT_NOTE_ON, 69);
+			const double hz = pitch(run(plugin, 1));
+			low = std::fmin(low, hz);
+			high = std::fmax(high, hz);
+			note(CLAP_EVENT_NOTE_OFF, -1);
+			run(plugin, 0.5);
+		}
+		return high - low;
+	};
+	expect("voice differences: the same key lands a little differently on each voice", four_notes(1) > 2);
+	expect("...and not at all at zero", four_notes(0) < 0.5);
+	s = hold(plugin, { { LFO_PITCH, 100 }, { LFO_SPEED, 1 }, { LFO_SHAPE, 3 } }, 69, 1);
+	expect("a square LFO jumps between two pitches", std::fabs(pitch_between(s, 0.1, 0.4) - 466) < 3 && std::fabs(pitch_between(s, 0.6, 0.9) - 415) < 3, pitch_between(s, 0.6, 0.9));
+	s = hold(plugin, { { HIT_BEND, 700 } }, 69, 1);
+	expect("a hit bends up into the note", pitch_between(s, 0.005, 0.03) < 400 && std::fabs(pitch_between(s, 0.6, 1) - 440) < 1, pitch_between(s, 0.005, 0.03));
+	auto leaning = [&](std::vector<std::pair<int, float>> changes, bool press) {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		for (auto &change : changes) {
+			knob(change.first, to_position(change.first, change.second));
+		}
+		note(CLAP_EVENT_NOTE_ON, 69);
+		midi(0xD0, press ? 127 : 0, 0);
+		return run(plugin, 3);
+	};
+	const double calm = movement(leaning({ { PRESS_VIBRATO, 100 } }, false), pitch_between);
+	const double shaken = movement(leaning({ { PRESS_VIBRATO, 100 } }, true), pitch_between);
+	expect("pressing harder adds vibrato", calm < 1.01 && shaken > 1.05, shaken);
+	const std::vector<std::pair<int, float>> faster = { { LFO_VOLUME, 1 }, { LFO_SPEED, 2 }, { PRESS_SPEED, 2 } };
+	const double without = tone(leaning(faster, false), 448, 1, 3), with_it = tone(leaning(faster, true), 448, 1, 3);
+	expect("pressing harder speeds the LFO up (2 to 8 Hz)", with_it > 0.05 && without < 0.01, with_it);
+	auto sides = [&](float width) {
+		const std::vector<float> left = hold(plugin, { { TREMOLO, 1 }, { TREMOLO_SPEED, 1 }, { TREMOLO_WIDTH, width } }, 69, 2);
+		return std::make_pair(loudness(left, 1.2, 1.3), loudness(last_right, 1.2, 1.3));
+	};
+	expect("tremolo swings both sides together", std::fabs(sides(0).first - sides(0).second) < 0.001);
+	expect("...or from side to side", std::fabs(sides(1).first - sides(1).second) > 0.1, sides(1).first - sides(1).second);
+	const std::vector<float> straight = hold(plugin, { { SINE, 0 }, { SAW, 1 } }, 69, 1);
+	const std::vector<float> bent = hold(plugin, { { SINE, 0 }, { SAW, 1 }, { WAVE_CURVE, 1 } }, 69, 1);
+	expect("the wave curve changes the tone", std::fabs(tone(bent, 880, 0.3, 1) / tone(straight, 880, 0.3, 1) - 1) > 0.05, tone(bent, 880, 0.3, 1) / tone(straight, 880, 0.3, 1));
+	s = hold(plugin, { { SINE, 0 }, { TRIANGLE, 1 } }, 69, 1);
+	expect("the triangle has odd overtones only", tone(s, 440, 0.3, 1) > 0.05 && tone(s, 880, 0.3, 1) < 0.003 && tone(s, 1320, 0.3, 1) > 0.003, tone(s, 1320, 0.3, 1));
+	const double gentle = tone(hold(plugin, { { SINE, 0 }, { SAW, 1 }, { LP_CUTOFF, 500 } }, 69, 1), 3520, 0.3, 1);
+	const double steep = tone(hold(plugin, { { SINE, 0 }, { SAW, 1 }, { LP_CUTOFF, 500 }, { SLOPE, 1 } }, 69, 1), 3520, 0.3, 1);
+	expect("the steep filter takes away much more of the top", steep < gentle * 0.2, steep / gentle);
+	s = hold(plugin, { { FIFTH, 1 } }, 69, 1);
+	expect("a fifth up", std::fabs(pitch(s) - 659.3) < 1, pitch(s));
+	s = hold(plugin, { { OCTAVE_1, -1 } }, 69, 1);
+	expect("layer 1 an octave down", std::fabs(pitch(s) - 220) < 1, pitch(s));
+	s = hold(plugin, { { UNISON, 4 }, { UNISON_DETUNE, 50 } }, 69, 3);
+	expect("unison voices beat against each other", movement(s, loudness) > 1.5, movement(s, loudness));
+	note(CLAP_EVENT_NOTE_ON, 69);
+	run(plugin, 0.3);
+	note(CLAP_EVENT_NOTE_OFF, 69);
+	run(plugin, 0.5);
+	expect("...and all of them let go", peak(run(plugin, 0.3)) == 0);
+	const double even = loudness(hold(plugin, {}, 93, 1), 0.3, 1);
+	const double quieter = loudness(hold(plugin, { { HIGH_LOUD, -1 } }, 93, 1), 0.3, 1);
+	expect("high keys can be made quieter", quieter < even * 0.7, quieter / even);
+	auto rings = [&](float kind) {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		knob(RELEASE, to_position(RELEASE, 5));
+		knob(SUSTAIN_MODE, kind);
+		note(CLAP_EVENT_NOTE_ON, 69);
+		run(plugin, 0.3);
+		note(CLAP_EVENT_NOTE_OFF, 69);
+		run(plugin, 0.1);
+		note(CLAP_EVENT_NOTE_ON, 60);
+		return tone(run(plugin, 0.6), 440, 0.3, 0.6);
+	};
+	expect("Sustain I: an old note rings on under a new one", rings(0) > 0.05, rings(0));
+	expect("Sustain II: the new note ends it", rings(1) < 0.005, rings(1));
+	auto held = [&](float kind) {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		knob(SUSTAIN_MODE, kind);
+		midi(0xB0, 64, 127);
+		note(CLAP_EVENT_NOTE_ON, 69);
+		run(plugin, 0.3);
+		note(CLAP_EVENT_NOTE_OFF, 69);
+		run(plugin, 0.1);
+		note(CLAP_EVENT_NOTE_ON, 60);
+		const double left_over = tone(run(plugin, 0.6), 440, 0.3, 0.6);
+		midi(0xB0, 64, 0);
+		return left_over;
+	};
+	expect("...with the pedal down, Sustain I still holds it", held(0) > 0.05, held(0));
+	expect("...and Sustain II ends it", held(1) < 0.005, held(1));
+	plugin->reset(plugin);
+	preset("Pure sine");
+	note(CLAP_EVENT_NOTE_ON, 69);
+	midi(0xB0, 11, 64);
+	const double half = peak(run(plugin, 1), 0.3);
+	midi(0xB0, 11, 127);
+	const double whole = peak(run(plugin, 1), 0.3);
+	expect("the expression pedal (CC 11) sets the loudness", std::fabs(half / whole - 0.5) < 0.02, half / whole);
+	plugin->reset(plugin);
+
+	// Every ready-made sound, as a three note chord: it is heard, and it does not clip.
+	for (int p = 0; p < synth::PRESET_COUNT; p++) {
+		plugin->reset(plugin);
+		preset(synth::PRESETS[p].name);
+		for (int key : { 48, 60, 67 }) {
+			note(CLAP_EVENT_NOTE_ON, key);
+		}
+		s = run(plugin, 4);
+		const std::string what = std::string(synth::PRESETS[p].name) + " is heard and does not clip";
+		expect(what.c_str(), peak(s) > 0.02f && peak(s) < 1.0f, peak(s));
+		note(CLAP_EVENT_NOTE_OFF, -1);
+		run(plugin, 0.5);
+	}
+	plugin->reset(plugin);
 
 	preset("Sweep brass");
 	for (int k = 0; k < 16; k++) {

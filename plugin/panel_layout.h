@@ -6,7 +6,7 @@
 
 // Where everything sits on the plug-in's panel. Plain C++, so a Windows or Linux panel can use the same layout.
 // Two rows, one per layer, each split into sections of round knobs, two lines high. The sections with a graph have
-// it on the upper line. A third, single-line row holds the controls both layers share.
+// it on the upper line. Two single-line rows hold the controls both layers share.
 namespace panel {
 
 inline constexpr float MARGIN = 16, HEADER = 44, ROW_LABEL = 26, GAP = 12;
@@ -49,30 +49,38 @@ inline Layout make_layout() {
 	const int SOURCE = 0xFFA21F, PULSE = 0xF2D313, FILTER = 0x14DDB0, SWEEP = 0xFF3F5E, LOUD = 0x9B78FF, TOUCH = 0x5BE03A, SHARED = 0x3BA5FF, RING = 0xFF4FCB;
 	auto layer = [&](int at, int pwm_speed, int pwm_depth, int touch) {
 		return std::vector<Group>{
-			{ "SOURCE", SOURCE, 3, { { at + SAW, "Saw", 0, 0 }, { at + SQUARE, "Square", 1, 0 }, { at + SINE, "Sine", 2, 0 }, { at + NOISE, "Noise", 0, 1 }, { at + PULSE_WIDTH, "Width", 1, 1 } } },
+			{ "SOURCE", SOURCE, 3, { { at + SAW, "Saw", 0, 0 }, { at + SQUARE, "Square", 1, 0 }, { at + SINE, "Sine", 2, 0 }, { at + NOISE, "Noise", 0, 1 }, { at + PULSE_WIDTH, "Width", 1, 1 }, { at ? TRIANGLE_2 : TRIANGLE, "Triangle", 2, 1 } } },
 			{ "PWM", PULSE, 1, { { pwm_speed, "Speed", 0, 0 }, { pwm_depth, "Depth", 0, 1 } } },
-			{ "FILTER", FILTER, 2, { { at + LP_CUTOFF, "Lo cut", 0, 0 }, { at + LP_RESONANCE, "Lo reso", 1, 0 }, { at + HP_CUTOFF, "Hi cut", 0, 1 }, { at + HP_RESONANCE, "Hi reso", 1, 1 } } },
+			{ "FILTER", FILTER, 3, { { at + LP_CUTOFF, "Lo cut", 0, 0 }, { at + LP_RESONANCE, "Lo reso", 1, 0 }, { at + HP_CUTOFF, "Hi cut", 0, 1 }, { at + HP_RESONANCE, "Hi reso", 1, 1 }, { at ? SLOPE_2 : SLOPE, "Slope", 2, 0 } } },
 			{ "SWEEP", SWEEP, 5, { { at + SWEEP_START, "Start", 0, 1 }, { at + SWEEP_PEAK, "Peak", 1, 1 }, { at + SWEEP_ATTACK, "Rise", 2, 1 }, { at + SWEEP_DECAY, "Settle", 3, 1 }, { at + SWEEP_RELEASE, "Fall", 4, 1 } }, SWEEP_GRAPH, at },
 			{ "VOLUME", LOUD, 5, { { at + ATTACK, "Attack", 0, 1 }, { at + DECAY, "Decay", 1, 1 }, { at + SUSTAIN, "Sustain", 2, 1 }, { at + RELEASE, "Release", 3, 1 }, { at + VOLUME, "Level", 4, 1 } }, VOLUME_GRAPH, at },
 			{ "TOUCH", TOUCH, 2, { { touch + HIT_BRIGHT, "Hit tone", 0, 0 }, { touch + HIT_LOUD, "Hit loud", 0, 1 }, { touch + PRESS_BRIGHT, "Press tone", 1, 0 }, { touch + PRESS_LOUD, "Press loud", 1, 1 } } },
 		};
 	};
-	std::vector<Group> rows[3] = { layer(0, PWM_SPEED, PWM_DEPTH, 0), layer(LAYER_SIZE, PWM_SPEED_2, PWM_DEPTH_2, TOUCH_SIZE), {} };
-	rows[0].push_back({ "WHEEL", SHARED, 1, { { BEND_RANGE, "Range", 0, 0 } } });
-	rows[1].push_back({ "LAYER 2", SHARED, 1, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Octave", 0, 1 } } });
+	std::vector<Group> rows[4] = { layer(0, PWM_SPEED, PWM_DEPTH, 0), layer(LAYER_SIZE, PWM_SPEED_2, PWM_DEPTH_2, TOUCH_SIZE), {}, {} };
+	rows[0].push_back({ "PITCH", SHARED, 2, { { BEND_RANGE, "Wheel", 0, 0 }, { OCTAVE_1, "Octave", 1, 0 }, { FIFTH, "Fifth", 1, 1 } } });
+	rows[1].push_back({ "PITCH", SHARED, 2, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Octave", 1, 0 }, { FIFTH_2, "Fifth", 1, 1 } } });
 	rows[2] = {
-		{ "LFO", SHARED, 4, { { LFO_SPEED, "Speed", 0, 0 }, { LFO_PITCH, "Pitch", 1, 0 }, { LFO_FILTER, "Filter", 2, 0 }, { LFO_VOLUME, "Volume", 3, 0 } } },
+		{ "LFO", SHARED, 6, { { LFO_SPEED, "Speed", 0, 0 }, { LFO_PITCH, "Pitch", 1, 0 }, { LFO_FILTER, "Filter", 2, 0 }, { LFO_VOLUME, "Volume", 3, 0 }, { LFO_SHAPE, "Shape", 4, 0 }, { LFO_OWN, "Per note", 5, 0 } } },
 		{ "CHORUS", SHARED, 2, { { CHORUS, "Amount", 0, 0 }, { CHORUS_SPEED, "Speed", 1, 0 } } },
+		{ "TREMOLO", SHARED, 3, { { TREMOLO, "Amount", 0, 0 }, { TREMOLO_SPEED, "Speed", 1, 0 }, { TREMOLO_WIDTH, "Sides", 2, 0 } } },
 		{ "RING MOD", RING, 5, { { RING_MIX, "Amount", 0, 0 }, { RING_SPEED, "Speed", 1, 0 }, { RING_DEPTH, "Sweep", 2, 0 }, { RING_ATTACK, "Rise", 3, 0 }, { RING_DECAY, "Fall", 4, 0 } } },
 		{ "GLIDE", RING, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Slide", 1, 0 } } },
 		{ "MASTER", SHARED, 4, { { BRILLIANCE, "Bright", 0, 0 }, { RESONANCE, "Reso", 1, 0 }, { KEY_FOLLOW, "Follow", 2, 0 }, { SPREAD, "Spread", 3, 0 } } },
 	};
+	rows[3] = {
+		{ "PLAYING HARDER", TOUCH, 4, { { HIT_BEND, "Hit bend", 0, 0 }, { PRESS_SPEED, "LFO speed", 1, 0 }, { PRESS_VIBRATO, "Vibrato", 2, 0 }, { PRESS_WAH, "Wah", 3, 0 } } },
+		{ "VOICE DIFFERENCES", SOURCE, 6, { { VARY_PITCH, "Pitch", 0, 0 }, { VARY_WIDTH, "Width", 1, 0 }, { VARY_CUTOFF, "Cut-off", 2, 0 }, { VARY_RESO, "Reso", 3, 0 }, { VARY_TIMES, "Times", 4, 0 }, { VARY_TOUCH, "Touch", 5, 0 } } },
+		{ "UNISON", SOURCE, 2, { { UNISON, "Voices", 0, 0 }, { UNISON_DETUNE, "Detune", 1, 0 } } },
+		{ "KEYBOARD", FILTER, 4, { { LOW_BRIGHT, "Low tone", 0, 0 }, { HIGH_BRIGHT, "High tone", 1, 0 }, { LOW_LOUD, "Low loud", 2, 0 }, { HIGH_LOUD, "High loud", 3, 0 } } },
+		{ "MORE", PULSE, 3, { { WAVE_CURVE, "Curve", 0, 0 }, { SUSTAIN_MODE, "Sustain", 1, 0 }, { PEDAL_WAH, "Pedal wah", 2, 0 } } },
+	};
 
 	Layout layout;
-	float shared_end = 0;    // how far the third row reaches
-	for (int r = 0; r < 3; r++) {
+	float ends[4] = {};    // how far each row reaches
+	for (int r = 0; r < 4; r++) {
 		float x = MARGIN + ROW_LABEL;
-		const float y = HEADER + r * ROW;
+		const float y = r < 2 ? HEADER + r * ROW : HEADER + 2 * ROW + (r - 2) * SHARED_ROW;
 		for (const Group &group : rows[r]) {
 			const float width = group.columns * CELL_W;
 			const int section = static_cast<int>(layout.sections.size());
@@ -82,20 +90,30 @@ inline Layout make_layout() {
 			}
 			x += width + GAP;
 		}
-		if (r == 2) {
-			shared_end = x;
-		}
+		ends[r] = x;
 		if (x - GAP + MARGIN > layout.width) {
 			layout.width = x - GAP + MARGIN;
 		}
 	}
-	layout.height = HEADER + 2 * ROW + SHARED_ROW;
+	layout.height = HEADER + 2 * ROW + 2 * SHARED_ROW;
+	// The last plate of each full row stretches to the right edge, its knobs staying in the middle of it.
+	int last = -1;
+	for (int r = 0; r < 3; r++) {
+		last += static_cast<int>(rows[r].size());
+		const float extra = layout.width - MARGIN - (ends[r] - GAP);
+		layout.sections[last].width += extra;
+		for (Control &control : layout.controls) {
+			if (control.section == last) {
+				control.x += extra / 2;
+			}
+		}
+	}
 	// The master gain sits in the bottom right corner.
-	const float out_width = layout.width - MARGIN - shared_end;
-	const float out_y = HEADER + 2 * ROW;
+	const float out_width = layout.width - MARGIN - ends[3];
+	const float out_y = HEADER + 2 * ROW + SHARED_ROW;
 	const int section = static_cast<int>(layout.sections.size());
-	layout.sections.push_back({ "OUTPUT", 0xE6E9EF, shared_end, out_y, out_width, NONE, 0, CELL_H });
-	Control master = { MASTER_GAIN, "Gain", shared_end, out_y + SECTION_TITLE, section };
+	layout.sections.push_back({ "OUTPUT", 0xE6E9EF, ends[3], out_y, out_width, NONE, 0, CELL_H });
+	Control master = { MASTER_GAIN, "Gain", ends[3], out_y + SECTION_TITLE, section };
 	master.width = out_width;
 	master.big = true;
 	layout.controls.push_back(master);

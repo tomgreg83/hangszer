@@ -7,6 +7,7 @@
 #include "panel.h"
 #include "panel_art_mac.h"
 #include "panel_layout.h"
+#include "../engine/presets.h"
 
 using panel_art::colour;
 
@@ -97,7 +98,7 @@ using panel_art::colour;
 	} else {
 		panel_art::text(@(words), control.x - 3, control.y + 56, panel::CELL_W + 6, 8.5, NSFontWeightMedium, colour(0xB6BCC8));
 	}
-	if (synth::PARAMS[control.id].unit == synth::SMOOTH_OR_STEPS) {    // a two-way switch, clicked rather than turned
+	if (synth::is_switch(control.id)) {    // a two-way switch, clicked rather than turned
 		const bool on = position > 0.5f;
 		const NSRect slot = NSMakeRect(centre.x - 17, centre.y - 9, 34, 18);
 		[(on ? colour(tint) : colour(0x07080A)) setFill];
@@ -109,7 +110,8 @@ using panel_art::colour;
 	}
 	// The ring runs from bottom left, over the top, to bottom right. (This view counts y downwards, so do the angles.)
 	const CGFloat first = 135, span = 270;
-	const bool two_way = control.id == synth::OCTAVE_2 || control.id == synth::BRILLIANCE;
+	const int id = control.id;
+	const bool two_way = id == synth::OCTAVE_1 || id == synth::OCTAVE_2 || id == synth::BRILLIANCE || (id >= synth::LOW_BRIGHT && id <= synth::HIGH_LOUD);
 	const CGFloat from = two_way ? 0.5 : 0.0;    // "no change" is in the middle for these
 	if (std::fabs(position - from) > 0.002) {
 		NSBezierPath *path = [NSBezierPath bezierPath];
@@ -224,7 +226,7 @@ using panel_art::colour;
 	panel::GraphHandle handle;
 	panel::Box box;
 	const int knob = [self knobAt:point];
-	if (knob >= 0 && synth::PARAMS[layout.controls[knob].id].unit == synth::SMOOTH_OR_STEPS) {
+	if (knob >= 0 && synth::is_switch(layout.controls[knob].id)) {
 		const int id = layout.controls[knob].id;
 		owner.grab(owner.context, id);
 		owner.turn(owner.context, id, owner.get(owner.context, id) > 0.5f ? 0.0f : 1.0f);

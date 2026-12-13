@@ -9,9 +9,10 @@ Rewritten 2026-12-13 for a fresh session. Keep it current: change what is out of
 - **Do not touch `~/Desktop/dev/OutRev`.**
 
 ## State right now
-- Committed and pushed to `origin/main` (2026-12-13): ring modulator and gliding, the new panel look, master gain, the GT83 rename, chords in the Godot demo. Commit and push only when he asks.
+- Committed and pushed to `origin/main` (2026-12-13): ring modulator and gliding, the new panel look, master gain, the GT83 rename, chords in the Godot demo, the presets in their own file and 31 new knobs. Commit and push only when he asks.
 - He tested in Bitwig the build with ring modulator, gliding and the new look: "it works great". He has not yet confirmed the GT83 rename in Bitwig.
-- A copy of that tested build and its source is in `bin/before-gt83/` (git-ignored).
+- **Built and installed 2026-12-13:** the presets in their own file, and 31 new knobs (see below). He is about to test them; no verdict yet on the sound or the panel.
+- Ways back (git-ignored): `bin/before-gt83/` (the tested build and its source), `bin/before-presets/` (plug-in before the presets), `bin/before-movement/` (source and plug-in before the 31 new knobs).
 
 ## Who this is for
 Tamas is an art director and graphic designer with some coding knowledge, new to music programming.
@@ -25,16 +26,17 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 
 ## What GT83 is now
 - **Two layers per note**, each: saw + square + noise, high-pass, low-pass (both resonant), then the sine joins (it skips the filters, as on the CS-80), a filter sweep, a volume envelope, and how hit speed and key pressure change brightness and loudness.
-- **Shared:** one LFO, stereo chorus, ring modulator with its own speed sweep, gliding (smooth or semitone steps), master brightness and resonance, filters following the keyboard, small per-note differences, pitch wheel range, master gain. 16 notes (about 3% of one core on the M5 Pro).
-- **71 knobs.** Ready-made sounds: Sweep brass (the starting one), Slow swell, Hollow lead, Wind, Gong, Pure sine. They do not move the master gain.
-- **Plug-in input:** notes, pitch wheel, sustain pedal, channel and per-note pressure, per-note tuning and pressure from Bitwig's note expressions. The mod wheel does nothing (he maps it in Bitwig if wanted).
-- **Panel** (Mac only), 1118 x 586: a row per layer and a shared row. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing), saturated section colours, master gain bottom right. Drag up/down, Shift for fine, double-click resets. Title: Microgramma Extd D Bold as outlines, so no font file is shipped.
+- **Shared:** one LFO, stereo chorus, ring modulator with its own speed sweep, gliding (smooth or semitone steps), master brightness and resonance, filters following the keyboard, small per-note differences, pitch wheel range, master gain. 16 voices (about 4% of one core on the M5 Pro, 6% with every new feature on).
+- **Added 2026-12-13 (31 knobs, all off unless turned up, so the presets sound as before):** voice differences (each of the 16 voices keeps its own offsets; our own numbers); LFO shapes and one LFO per note; hit speed to pitch bend; pressure to LFO speed, vibrato and wah; tremolo (together or side to side); wave curve, triangle, 12/24 dB filters, layer 1 octave, a fifth up per layer; unison (takes voices: 4 means 4 notes); brightness and loudness towards the ends of the keyboard; Sustain II; expression pedal (CC 11) and pedal to wah. Simpler than it could be: the noise LFO shape is one noise for all notes.
+- **102 knobs.** 11 presets: Sweep brass (the starting one), Slow swell, Hollow lead, Wind, Gong, Pure sine, plus Strings, Brass, Flute, Electric piano and Organ, converted from the CS-80 manual's factory patch charts (2026-12-13; he has not heard them yet, and their Level was set by measurement so they do not distort). Both drop-downs read the one list. They do not move the master gain. None uses the new knobs yet.
+- **Plug-in input:** notes, pitch wheel, sustain pedal, expression pedal (CC 11), channel and per-note pressure, per-note tuning and pressure from Bitwig's note expressions. The mod wheel does nothing (he maps it in Bitwig if wanted).
+- **Panel** (Mac only), 1262 x 696: a row per layer and two shared rows. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing), saturated section colours, master gain bottom right. Drag up/down, Shift for fine, double-click resets. Title: Microgramma Extd D Bold as outlines, so no font file is shipped.
 
 ## Files
 | Where | What |
 |---|---|
-| `engine/params.h`, `engine/synth.h` | The sound. Plain C++: **never include Godot or plug-in code here.** `params.h` lists every knob and ready-made sound. |
-| `plugin/hangszer_clap.cpp` | The CLAP plug-in (10 knob pages for Bitwig, saved with the project). |
+| `engine/params.h`, `engine/presets.h`, `engine/synth.h` | The sound. Plain C++: **never include Godot or plug-in code here.** `params.h` lists every knob, `presets.h` every preset. |
+| `plugin/hangszer_clap.cpp` | The CLAP plug-in (14 knob pages for Bitwig, saved with the project). |
 | `plugin/panel_layout.h` | Where everything sits, plain C++. |
 | `plugin/panel_mac.mm`, `panel_art_mac.h`, `title_gt83.h` | Mac drawing and mouse. |
 | `plugin/test_plugin.cpp`, `test_panel_mac.mm` | Headless tests; the panel test writes `bin/panel.png`. |
@@ -44,7 +46,7 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 
 ## Rules that are easy to break
 - **The engine only creates sound** (his decision, 2026-12-13). Modes, chords and anything else that chooses notes is a separate layer on top: in the Godot app, or the DAW's own tools (Bitwig already has mode constraint and chords, so the plug-in needs neither).
-- **Add new knobs only at the END** of the list in `params.h`, and give every ready-made sound a value for them (a missing one becomes 0 without warning). Then update the knob count in `test_demo.gd`.
+- **Add new knobs only at the END** of the list in `params.h`, and give every preset in `presets.h` a value for them (a missing one becomes 0 without warning). Then update the knob count in `test_demo.gd`.
 - **Keep the plug-in id `dev.hangszer.synth`** and the file name `HangszerSynth.clap`: hosts find the plug-in by the id. "hangszer" (Hungarian for instrument) is the old name, kept on purpose; he may rename the repo later.
 - He is not worried about older saved sounds yet: no compatibility code.
 - In the Mac panel code, avoid type names macOS already uses (`Point`, `Handle`).
@@ -84,8 +86,12 @@ Yamaha's owner's manual is in `thirdparty/reference/cs80/` (copyrighted, never c
 - Sound: two sweeping pad layers plus sparse other sounds. Rules (step or leap, rests, note lengths, chords as scale degrees, tempo) were to live in a JSON file.
 - The astronomy app is Godot with GDScript, on GitHub, built mainly in VR. It is not on this Mac: do not touch it until he says.
 
+## Where to take the sound (asked 2026-12-13, nothing agreed)
+- He is open to going beyond the CS-80 (a third oscillator, anything).
+- **Built 2026-12-13** ("Yes, build it"): everything the manual had and the engine lacked (p. 8-14), plus voice differences, wave curve, triangle, 12/24 dB and unison. The ribbon is left to the pitch wheel.
+- Looking at it so far: readable files and an older manual. The licence printed in that manual copy has no reverse-engineering clause, only "not authorized to modify"; the program code has not been disassembled.
+
 ## Also open (not started)
-- Sound: more LFO shapes, pitch settings in fifths, tremolo, brightness and loudness balance across the keyboard.
 - Not tried on real hardware: the pressure knobs (he has a keyboard with aftertouch, apart from the Keystation 61 at the Mac).
 - At his Windows PC: a Windows build, its own plug-in panel drawing (only the layout carries over), and VR.
 - Later: Linux build for Bitwig.
