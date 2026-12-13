@@ -5,6 +5,7 @@ extends SceneTree
 
 var failed := 0
 var capture := AudioEffectCapture.new()
+var last_frames := PackedVector2Array()    # what the latest listen() heard
 
 func expect(name: String, cond: bool, detail: String = "") -> void:
 	print(("PASS  " if cond else "FAIL  ") + name + ("   " + detail if detail != "" else ""))
@@ -26,6 +27,7 @@ func listen() -> Array:
 	capture.clear_buffer()
 	await create_timer(0.3).timeout
 	var frames := capture.get_buffer(capture.get_frames_available())
+	last_frames = frames
 	var peak := 0.0
 	var first := -1
 	var last := -1
@@ -41,6 +43,32 @@ func listen() -> Array:
 			cycles += 1
 	var hz := cycles * AudioServer.get_mix_rate() / (last - first) if cycles > 0 else 0.0
 	return [peak, hz]
+
+
+## How strong one frequency was in what listen() heard.
+func strength(hz: float) -> float:
+	var re := 0.0
+	var im := 0.0
+	var count := last_frames.size()
+	for i in count:
+		var fade := 0.5 - 0.5 * cos(TAU * i / count)
+		var at := TAU * hz * i / AudioServer.get_mix_rate()
+		var sample := (last_frames[i].x + last_frames[i].y) * 0.5 * fade
+		re += sample * cos(at)
+		im += sample * sin(at)
+	return 4.0 * sqrt(re * re + im * im) / count
+
+
+## Which of these notes are sounding, and whether that is exactly `wanted`.
+func expect_notes(name: String, wanted: Array, others: Array, to_hz: Callable) -> void:
+	await listen()
+	var good := true
+	var seen := []
+	for note in wanted + others:
+		var level := strength(to_hz.call(note))
+		good = good and ((level > 0.02) == wanted.has(note))
+		seen.append("%d: %.3f" % [note, level])
+	expect(name, good, ", ".join(seen))
 
 
 func _init() -> void:
@@ -157,6 +185,34 @@ func _init() -> void:
 		silence = await listen()
 		expect("...and stops when let go (no stuck note)", silence[0] < 0.001, str(silence[0]))
 		tap.call(KEY_Z)
+
+		# Chords. D dorian, key A: D F A (50 53 57). In ionian the F becomes F# (54).
+		synth.load_preset("Pure sine")
+		tap.call(KEY_1)    # leave lydian
+		tap.call(KEY_2)    # dorian
+		tap.call(KEY_C)
+		expect("C switches to 3 note chords and says so", demo.get_node("Label").text.contains("now: 3 notes"))
+		key_event(KEY_A, true)
+		await expect_notes("one key plays D F A", [50, 53, 57], [54, 60], to_hz)
+		tap.call(KEY_1)
+		await expect_notes("a held chord follows the mode: D F# A", [50, 54, 57], [53, 60], to_hz)
+		tap.call(KEY_C)
+		await expect_notes("changing chord size leaves a held chord alone", [50, 54, 57], [61], to_hz)
+		key_event(KEY_A, false)
+		await create_timer(0.4).timeout
+		silence = await listen()
+		expect("...and every note of it stops when let go", silence[0] < 0.001, str(silence[0]))
+		key_event(KEY_A, true)
+		await expect_notes("4 note chords add the seventh: D F# A C#", [50, 54, 57, 61], [53], to_hz)
+		key_event(KEY_A, false)
+		tap.call(KEY_C)
+		expect("C comes back round to single notes", demo.get_node("Label").text.contains("now: off"))
+		tap.call(KEY_2)
+		await create_timer(0.4).timeout
+		key_event(KEY_A, true)
+		await expect_notes("off again: just the one note", [50], [53, 57], to_hz)
+		key_event(KEY_A, false)
+		await create_timer(0.4).timeout
 
 		synth.load_preset("Sweep brass")
 		for k in [KEY_A, KEY_D, KEY_G, KEY_J, KEY_L]:

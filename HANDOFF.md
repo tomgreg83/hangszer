@@ -4,12 +4,12 @@ Rewritten 2026-12-13 for a fresh session. Keep it current: change what is out of
 
 ## Read this first
 - **GT83** is Tamas's synth, inspired by the Yamaha CS-80: a Bitwig plug-in first, plus a Godot demo app. The name is his initials (family name first) and birth year. **Not "The Cosmic Key"**: he may use that for a game.
-- So far the focus was the Bitwig plug-in. **Next: modes, and the Godot side as a reusable sound engine** (see Next below). Desktop only for now.
+- So far the focus was the Bitwig plug-in. **Now: the Godot side as a reusable sound engine** (see Next below). Desktop only for now.
 - This folder is its **own git repo**: `git@github.com:tomgreg83/hangszer.git` (private, branch `main`). The game around it (`~/Desktop/dev/The Cosmic Key/`) is a separate repo, and the `CLAUDE.md` one folder up is about that game, not GT83.
 - **Do not touch `~/Desktop/dev/OutRev`.**
 
 ## State right now
-- Everything up to and including this handoff is committed and pushed to `origin/main` (2026-12-13): ring modulator and gliding, the new panel look, master gain, the GT83 rename. Commit and push only when he asks.
+- Committed and pushed to `origin/main` (2026-12-13): ring modulator and gliding, the new panel look, master gain, the GT83 rename, chords in the Godot demo. Commit and push only when he asks.
 - He tested in Bitwig the build with ring modulator, gliding and the new look: "it works great". He has not yet confirmed the GT83 rename in Bitwig.
 - A copy of that tested build and its source is in `bin/before-gt83/` (git-ignored).
 
@@ -43,6 +43,7 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 | `modal_instrument.gd`, `music_state.gd`, `instrument_recipe.gd`, `recipe_panel.gd` | The older mode-based instrument and overtone sound, in GDScript. Starting point for Next. |
 
 ## Rules that are easy to break
+- **The engine only creates sound** (his decision, 2026-12-13). Modes, chords and anything else that chooses notes is a separate layer on top: in the Godot app, or the DAW's own tools (Bitwig already has mode constraint and chords, so the plug-in needs neither).
 - **Add new knobs only at the END** of the list in `params.h`, and give every ready-made sound a value for them (a missing one becomes 0 without warning). Then update the knob count in `test_demo.gd`.
 - **Keep the plug-in id `dev.hangszer.synth`** and the file name `HangszerSynth.clap`: hosts find the plug-in by the id. "hangszer" (Hungarian for instrument) is the old name, kept on purpose; he may rename the repo later.
 - He is not worried about older saved sounds yet: no compatibility code.
@@ -66,29 +67,16 @@ Tools in `thirdparty/` (git-ignored): godot-cpp `godot-4.5-stable` (runs in Godo
 ## The CS-80 manual
 Yamaha's owner's manual is in `thirdparty/reference/cs80/` (copyrighted, never commit). Signal diagram p. 41, filter and envelope p. 33-35, factory patch charts p. 28-30, ring modulator p. 13-14 and 37, time ranges p. 49. No circuit values or filter frequencies, so sound is judged by ear. No trusted service manual found.
 
-## Next (asked 2026-12-13)
-What he asked for:
-1. **Update the Godot part** so the engine is **reusable in his astronomy app, or any app**: a built-in, own (proprietary) sound engine that can be interactive and **generate music using different modes, depending on settings or environment**. The approach is open: do whatever is best.
-2. **Modes are the next feature**, in the engine, so the VST gets them too.
-
-He gave freedom on how. Still show him a short, concrete plan before building.
-
-### What exists today (checked in the code)
-- Modes live only in GDScript: `music_state.gd` (ionian to locrian and chromatic, scale degree to MIDI note, `changed` signal). The C++ engine knows nothing about modes.
-- `SynthStream` (the Godot class) offers: note on / off / move with velocity, knobs by index with name and section, ready-made sounds. **Not offered:** pressure, pitch bend, sustain pedal, per-note tuning (the engine has them all).
-- Notes sent from GDScript take effect at the start of the next audio block, with no timestamp, so a rhythm driven from GDScript will be slightly uneven.
+## Next (2026-12-13)
+- **Make the Godot side reusable** in his astronomy app or any app: his own built-in sound engine. Suggested, not agreed: one folder, `addons/gt83/` (extension, binaries, a few GDScript helpers), that copies into any Godot project.
+- **Modes and chords are on the Godot side, above the engine.** Chords (2026-12-13): `music_state.gd` `degree_to_chord` takes every other note of the mode; in the demo, C switches single / 3 / 4 notes (synth only). He has not tried it by ear. Which chord follows which belongs to generated music, later. `music_state.gd` has the modes, and mode switching in the demo works with the C++ synth (checked 2026-12-13, held notes follow too). Only raw note numbers (a piano or MIDI keyboard, which the demo does not take) would still need moving into the mode. When a key is outside the mode it should still play, moved into the mode (his words: a silent key is bad UX).
+- **Music playing by itself: not to be started.** He has not thought out how it should work.
+- Still unknown: what "environment" means in the astronomy app (which values it would hand to the music).
+- `SynthStream` offers: note on / off / move with velocity, knobs, ready-made sounds. **Not yet:** pressure, pitch bend, sustain pedal, per-note tuning (the engine has them all).
+- Notes sent from GDScript take effect at the start of the next audio block, so a rhythm driven from GDScript will be slightly uneven. Deal with that when the generator is designed.
 - One `SynthStream` is one sound. Several layers mean several players.
-- `synth.gdextension` has **only the Mac debug line**. The astronomy app is on his Windows PC, so it needs a Windows build (and release builds for export) before it can use any of this.
-
-### Suggested direction (mine, not yet agreed)
-- Put modes, and later the note generator, in `engine/` as plain C++. Godot and the VST then share one implementation, timing is exact, and other apps can wrap the same code.
-- Package the Godot side as one folder, `addons/gt83/` (extension, binaries, a few GDScript helpers), that copies into any Godot project. The host app only sets things like mode, home note and mood.
+- `synth.gdextension` has **only the Mac debug line**. The astronomy app is on his Windows PC, so it needs a Windows build (and release builds for export).
 - godot-cpp, CLAP and Godot are MIT-licensed, which allows closed-source use.
-
-### Ask him first
-- In the VST, what should a mode do: keep played keys inside the mode, build chords from one key, play by itself, or several of these?
-- What "environment" means in the astronomy app: which values the app would hand to the music.
-- Which comes first, modes in the VST or the Godot packaging.
 
 ### Decided earlier about generated music (November), still useful
 - The mood comes from the mode (Lydian bright, Mixolydian open, Dorian warm, Aeolian sad, Phrygian tense, Locrian unstable).

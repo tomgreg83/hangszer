@@ -56,6 +56,15 @@ func _init() -> void:
 		always_in = always_in and state.is_in_scale(state.note_for_degree(d))
 	expect("every degree from -20 to 29 lands inside the scale", always_in)
 	expect("a note outside the scale is rejected (D# in D dorian)", not state.is_in_scale(51))
+	# Chords: every other note of the mode. In C dorian the first is minor (C Eb G), the fourth major (F A C).
+	var dorian := func(degree: int, size: int): return MusicState.degree_to_chord(48, "dorian", degree, size)
+	expect("C dorian, first chord = C Eb G", dorian.call(0, 3) == [48, 51, 55], str(dorian.call(0, 3)))
+	expect("C dorian, fourth chord = F A C", dorian.call(3, 3) == [53, 57, 60], str(dorian.call(3, 3)))
+	expect("a 4 note chord adds the seventh", dorian.call(0, 4) == [48, 51, 55, 58], str(dorian.call(0, 4)))
+	expect("size 1 is the single note", dorian.call(2, 1) == [51])
+	expect("a chord below home", dorian.call(-1, 3) == [46, 50, 53], str(dorian.call(-1, 3)))
+	expect("chromatic has no chords", MusicState.degree_to_chord(48, "chromatic", 2, 3) == [50])
+	expect("the state builds in its own key: D F A", state.chord_for_degree(0) == [50, 53, 57], str(state.chord_for_degree(0)))
 	expect("A4 is 440 Hz", is_equal_approx(MusicState.note_to_hz(69), 440.0))
 
 	# Changing the mode or home note tells listeners, once, and only when something really changed.

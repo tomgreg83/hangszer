@@ -1,12 +1,13 @@
 extends Node3D
 ## Flat-screen demo, to hear the instrument without VR.
 ## Play notes with  A S D F G H J K L ;   Switch mode with the number keys 1-7.
-## Z / X: octave down / up.  Enter: full screen on / off.  Esc: leave full screen.
+## Z / X: octave down / up.  C: single notes, 3 note chords, 4 note chords (synth only).  Enter: full screen on / off.  Esc: leave full screen.
 ## The button at the top right switches between the C++ synth and the older overtone sound. The synth is there
 ## only where the engine has been compiled (see SConstruct).
 
 const MODE_NAMES := ["ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian"]
 const NOTE_NAMES := ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+const CHORD_SIZES := [1, 3, 4]      # notes per key
 const CAMERA_FOV := 75.0             # degrees, up-down, at the default window shape
 const DEFAULT_ASPECT := 1152.0 / 648.0
 
@@ -19,14 +20,14 @@ var _synth_panel: PanelContainer
 var _recipe_panel: PanelContainer
 var _sound_button: Button
 var _using_synth := false
+var _chord_size := 1
+var _held := {}                     # key -> how many synth notes it started
 
 
 func _ready() -> void:
 	instrument.note_on.connect(_on_note_on)
 	instrument.note_off.connect(_on_note_off)
-	instrument.note_moved.connect(func(note, key):
-		if _using_synth:
-			_synth.move_note(key, note))
+	instrument.note_moved.connect(_on_note_moved)
 	state.changed.connect(_show_mode)
 	_show_mode()
 
@@ -86,18 +87,36 @@ func _use_synth(on: bool) -> void:
 	_sound_button.visible = _synth != null
 	_sound_button.text = "Sound: synth" if _using_synth else "Sound: overtones"
 	$Camera3D.v_offset = -0.12 if _using_synth else 0.0    # lifts the keys clear of the synth's sliders
+	_show_mode()
 
 
-func _on_note_on(note: int, key: int) -> void:
+func _on_note_on(_note: int, key: int) -> void:
 	instrument.get_child(key).position.y = -0.02    # the key dips
 	if _using_synth:
-		_synth.note_on(key, note, 1.0)
+		var notes: Array = instrument.chord_for_key(key, _chord_size)
+		_held[key] = notes.size()
+		for i in notes.size():
+			_synth.note_on(_note_id(key, i), notes[i], 1.0)
 
 
 func _on_note_off(_note: int, key: int) -> void:
 	instrument.get_child(key).position.y = 0.0
-	if _using_synth:
-		_synth.note_off(key)
+	for i in _held.get(key, 0):
+		_synth.note_off(_note_id(key, i))
+	_held.erase(key)
+
+
+## A held key changed pitch: all the notes it started move with it.
+func _on_note_moved(_note: int, key: int) -> void:
+	var count: int = _held.get(key, 0)
+	var notes: Array = instrument.chord_for_key(key, count)
+	for i in mini(count, notes.size()):
+		_synth.move_note(_note_id(key, i), notes[i])
+
+
+## The synth knows each note by a number: one per key and place in its chord.
+func _note_id(key: int, place: int) -> int:
+	return key + 100 * place
 
 
 ## Keeps all the keys in view: a window narrower than the default shape holds the width instead of the height.
@@ -124,9 +143,12 @@ func _note_name(midi_note: int) -> String:
 
 func _show_mode() -> void:
 	var lowest: int = instrument.note_for_key(0)
-	label.text = "%s %s   -   octave %d\nkeys play %s to %s\n\nPlay:  A S D F G H J K L ;\nOctave:  Z down,  X up\nMode:  1 ionian  2 dorian  3 phrygian  4 lydian  5 mixolydian  6 aeolian  7 locrian\nFull screen:  Enter  (Esc to leave)" % [
+	var chords := ""
+	if _using_synth:
+		chords = "      Chords:  C  (now: %s)" % ("off" if _chord_size == 1 else "%d notes" % _chord_size)
+	label.text = "%s %s   -   octave %d\nkeys play %s to %s\n\nPlay:  A S D F G H J K L ;\nOctave:  Z down,  X up%s\nMode:  1 ionian  2 dorian  3 phrygian  4 lydian  5 mixolydian  6 aeolian  7 locrian\nFull screen:  Enter  (Esc to leave)" % [
 		NOTE_NAMES[posmod(state.root_note, 12)], state.mode, floori(lowest / 12.0) - 1,
-		_note_name(lowest), _note_name(instrument.note_for_key(instrument.get_child_count() - 1))]
+		_note_name(lowest), _note_name(instrument.note_for_key(instrument.get_child_count() - 1)), chords]
 
 
 func _shift_octave(by: int) -> void:
@@ -149,6 +171,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_shift_octave(-1)
 		KEY_X:
 			_shift_octave(1)
+		KEY_C:
+			if _using_synth:    # keys already held keep what they are playing
+				_chord_size = CHORD_SIZES[(CHORD_SIZES.find(_chord_size) + 1) % CHORD_SIZES.size()]
+				_show_mode()
 		KEY_ENTER, KEY_KP_ENTER:
 			_toggle_full_screen()
 		KEY_ESCAPE:

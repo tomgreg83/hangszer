@@ -94,6 +94,11 @@ func note_for_key(key: int) -> int:
 	return MusicState.degree_to_note(root_note + 12 * octave_shift, mode, key)
 
 
+## The notes of the chord that starts on a key's note.
+func chord_for_key(key: int, size: int) -> Array[int]:
+	return MusicState.degree_to_chord(root_note + 12 * octave_shift, mode, key, size)
+
+
 func press(key: int, velocity: float = 1.0) -> void:
 	if key < 0 or key >= _players.size() or _down[key]:
 		return

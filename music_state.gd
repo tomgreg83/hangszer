@@ -39,6 +39,16 @@ static func degree_to_note(home: int, scale_mode: String, degree: int) -> int:
 	return home + floori(degree / float(steps.size())) * 12 + steps[posmod(degree, steps.size())]
 
 
+## The chord that starts on a scale degree: that note, then every other note of the mode above it. `size` 3 is a
+## plain chord, 4 adds the seventh. The mode decides whether it comes out major or minor. "chromatic" has no chords,
+## so it gives the one note.
+static func degree_to_chord(home: int, scale_mode: String, degree: int, size: int) -> Array[int]:
+	var notes: Array[int] = []
+	for i in (1 if scale_mode == "chromatic" else size):
+		notes.append(degree_to_note(home, scale_mode, degree + 2 * i))
+	return notes
+
+
 ## Frequency of a MIDI note (69 = A4 = 440 Hz). Every octave doubles it; every semitone multiplies it by 2^(1/12).
 static func note_to_hz(midi_note: int) -> float:
 	return 440.0 * pow(2.0, (midi_note - 69) / 12.0)
@@ -46,6 +56,10 @@ static func note_to_hz(midi_note: int) -> float:
 
 func note_for_degree(degree: int) -> int:
 	return degree_to_note(root_note, mode, degree)
+
+
+func chord_for_degree(degree: int, size: int = 3) -> Array[int]:
+	return degree_to_chord(root_note, mode, degree, size)
 
 
 ## True if a MIDI note belongs to the current scale (in any octave).
