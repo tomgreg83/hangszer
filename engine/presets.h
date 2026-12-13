@@ -115,6 +115,7 @@ inline const Preset PRESETS[] = {
 			0,    // master gain, then the later controls
 			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
 			0, 0.4f, 0.35f, 0.5f, 0, 0, 0, 2.5f, 0.5f, 0.02f } },    // echo and reverb
+#include "presets_own.inc"
 #if __has_include("presets_local.inc")    // more presets that stay on one computer: the file is not in git
 #include "presets_local.inc"
 #endif
