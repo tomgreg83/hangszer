@@ -51,6 +51,9 @@ enum Id {
 	LOW_BRIGHT, HIGH_BRIGHT, LOW_LOUD, HIGH_LOUD,
 	// Only the latest chord rings on, and what the expression pedal does to the filters.
 	SUSTAIN_MODE, PEDAL_WAH,
+	// The effects at the end. Off while their amounts are zero.
+	ECHO, ECHO_TIME, ECHO_REPEATS, ECHO_TONE, ECHO_WOBBLE, ECHO_SIDES,
+	REVERB, REVERB_LENGTH, REVERB_TONE, REVERB_GAP,
 	PARAM_COUNT
 };
 inline constexpr int LAYER_SIZE = SAW_2 - SAW;
@@ -179,6 +182,16 @@ inline const Param PARAMS[PARAM_COUNT] = {
 	{ "High keys loud", "Keyboard", -1, 1, LINEAR, PERCENT },
 	{ "Sustain kind", "Pedals", 0, 1, LINEAR, SUSTAIN_KIND },
 	{ "Pedal to wah", "Pedals", 0, 4, LINEAR, OCTAVES },
+	{ "Echo", "Echo", 0, 1, LINEAR, PERCENT },
+	{ "Echo time", "Echo", 0.02f, 2, LOG, SECONDS },
+	{ "Echo repeats", "Echo", 0, 0.95f, LINEAR, PERCENT },
+	{ "Echo tone", "Echo", 0, 1, LINEAR, PERCENT },
+	{ "Echo wobble", "Echo", 0, 1, LINEAR, PERCENT },
+	{ "Echo sides", "Echo", 0, 1, LINEAR, PERCENT },
+	{ "Reverb", "Reverb", 0, 1, LINEAR, PERCENT },
+	{ "Reverb length", "Reverb", 0.3f, 12, LOG, SECONDS },
+	{ "Reverb tone", "Reverb", 0, 1, LINEAR, PERCENT },
+	{ "Reverb gap", "Reverb", 0, 0.2f, LINEAR, SECONDS },
 };
 
 // A control that is one of two things, shown as a switch.

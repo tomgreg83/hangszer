@@ -221,7 +221,7 @@ int main(int argc, char **argv) {
 	const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
 	const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
 	const auto *pages = static_cast<const clap_plugin_remote_controls_t *>(plugin->get_extension(plugin, CLAP_EXT_REMOTE_CONTROLS));
-	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 14);
+	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 16);
 	expect("it has every knob", params->count(plugin) == synth::PARAM_COUNT, params->count(plugin));
 	char text[64];
 	params->value_to_text(plugin, synth::LP_CUTOFF, synth::default_position(synth::LP_CUTOFF), text, sizeof(text));
@@ -613,6 +613,68 @@ int main(int argc, char **argv) {
 	const double whole = peak(run(plugin, 1), 0.3);
 	expect("the expression pedal (CC 11) sets the loudness", std::fabs(half / whole - 0.5) < 0.02, half / whole);
 	plugin->reset(plugin);
+
+	// Echo and reverb. A short blip, then what is left of it later.
+	auto blip = [&](std::vector<std::pair<int, float>> changes) {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		knob(RELEASE, to_position(RELEASE, 0.02f));
+		for (auto &change : changes) {
+			knob(change.first, to_position(change.first, change.second));
+		}
+		note(CLAP_EVENT_NOTE_ON, 69);
+		std::vector<float> all = run(plugin, 0.1);
+		std::vector<float> right = last_right;
+		note(CLAP_EVENT_NOTE_OFF, -1);
+		const std::vector<float> rest = run(plugin, 2.9);
+		all.insert(all.end(), rest.begin(), rest.end());
+		right.insert(right.end(), last_right.begin(), last_right.end());
+		last_right = right;
+		return all;
+	};
+	s = blip({ { ECHO, 1 }, { ECHO_TIME, 0.5f }, { ECHO_REPEATS, 0.6f } });
+	expect("echo: the blip comes back after its time", loudness(s, 0.52, 0.58) > 0.05 && loudness(s, 0.3, 0.45) < 0.001, loudness(s, 0.52, 0.58));
+	expect("...and again, quieter", loudness(s, 1.02, 1.08) > 0.01 && loudness(s, 1.02, 1.08) < loudness(s, 0.52, 0.58), loudness(s, 1.02, 1.08));
+	s = blip({ { ECHO, 1 }, { ECHO_TIME, 0.5f }, { ECHO_REPEATS, 0.6f }, { ECHO_SIDES, 1 } });
+	expect("echo from side to side: first left, then right", loudness(s, 0.52, 0.58) > 4 * loudness(last_right, 0.52, 0.58) && loudness(last_right, 1.02, 1.08) > 4 * loudness(s, 1.02, 1.08), loudness(last_right, 1.02, 1.08));
+	s = blip({ { REVERB, 1 }, { REVERB_LENGTH, 4 } });
+	expect("reverb: the room rings on", loudness(s, 1, 1.5) > 0.005, loudness(s, 1, 1.5));
+	expect("...fading", loudness(s, 2.5, 3) < 0.6 * loudness(s, 0.5, 1), loudness(s, 2.5, 3) / loudness(s, 0.5, 1));
+	const std::vector<float> small = blip({ { REVERB, 1 }, { REVERB_LENGTH, 0.3f } });
+	expect("a short reverb is gone much sooner", loudness(small, 1, 1.5) < 0.1 * loudness(s, 1, 1.5), loudness(small, 1, 1.5));
+	s = blip({});
+	expect("with both off there is nothing after the note", peak(std::vector<float>(s.begin() + RATE / 2, s.end())) == 0);
+	// Turned down to nothing while sounding, an effect forgets; turned up again it does not replay the old sound.
+	for (const int amount : { int(ECHO), int(REVERB) }) {
+		plugin->reset(plugin);
+		preset("Pure sine");
+		knob(RELEASE, to_position(RELEASE, 0.02f));
+		knob(amount, 1);
+		knob(ECHO_REPEATS, to_position(ECHO_REPEATS, 0.9f));
+		note(CLAP_EVENT_NOTE_ON, 69);
+		run(plugin, 0.3);
+		note(CLAP_EVENT_NOTE_OFF, -1);
+		knob(amount, 0);
+		run(plugin, 0.5);
+		knob(amount, 1);
+		const double replayed = peak(run(plugin, 1));
+		expect(amount == ECHO ? "echo turned down and up again does not replay" : "reverb turned down and up again does not replay", replayed < 1e-9, replayed);
+	}
+
+	// Everything feeding back as hard as it can, with a loud chord.
+	plugin->reset(plugin);
+	preset("Sweep brass");
+	for (const auto &change : std::vector<std::pair<int, float>>{ { ECHO, 1 }, { ECHO_TIME, 0.05f }, { ECHO_REPEATS, 0.95f }, { REVERB, 1 }, { REVERB_LENGTH, 12 } }) {
+		knob(change.first, to_position(change.first, change.second));
+	}
+	for (int key : { 36, 48, 55, 60, 64, 67 }) {
+		note(CLAP_EVENT_NOTE_ON, key);
+	}
+	const double hottest = peak(run(plugin, 8));
+	expect("the most echo and reverb on a loud chord stays under full scale", hottest < 1, hottest);
+	note(CLAP_EVENT_NOTE_OFF, -1);
+	plugin->reset(plugin);
+	expect("reset empties the echo and the reverb", peak(run(plugin, 0.3)) < 1e-9);
 
 	// Every ready-made sound, as a three note chord: it is heard, and it does not clip.
 	for (int p = 0; p < synth::PRESET_COUNT; p++) {

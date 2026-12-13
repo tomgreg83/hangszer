@@ -6,7 +6,7 @@
 
 // Where everything sits on the plug-in's panel. Plain C++, so a Windows or Linux panel can use the same layout.
 // Two rows, one per layer, each split into sections of round knobs, two lines high. The sections with a graph have
-// it on the upper line. Two single-line rows hold the controls both layers share.
+// it on the upper line. Three single-line rows hold the controls both layers share.
 namespace panel {
 
 inline constexpr float MARGIN = 16, HEADER = 44, ROW_LABEL = 26, GAP = 12;
@@ -57,7 +57,7 @@ inline Layout make_layout() {
 			{ "TOUCH", TOUCH, 2, { { touch + HIT_BRIGHT, "Hit tone", 0, 0 }, { touch + HIT_LOUD, "Hit loud", 0, 1 }, { touch + PRESS_BRIGHT, "Press tone", 1, 0 }, { touch + PRESS_LOUD, "Press loud", 1, 1 } } },
 		};
 	};
-	std::vector<Group> rows[4] = { layer(0, PWM_SPEED, PWM_DEPTH, 0), layer(LAYER_SIZE, PWM_SPEED_2, PWM_DEPTH_2, TOUCH_SIZE), {}, {} };
+	std::vector<Group> rows[5] = { layer(0, PWM_SPEED, PWM_DEPTH, 0), layer(LAYER_SIZE, PWM_SPEED_2, PWM_DEPTH_2, TOUCH_SIZE), {}, {}, {} };
 	rows[0].push_back({ "PITCH", SHARED, 2, { { BEND_RANGE, "Wheel", 0, 0 }, { OCTAVE_1, "Octave", 1, 0 }, { FIFTH, "Fifth", 1, 1 } } });
 	rows[1].push_back({ "PITCH", SHARED, 2, { { DETUNE, "Detune", 0, 0 }, { OCTAVE_2, "Octave", 1, 0 }, { FIFTH_2, "Fifth", 1, 1 } } });
 	rows[2] = {
@@ -66,7 +66,6 @@ inline Layout make_layout() {
 		{ "TREMOLO", SHARED, 3, { { TREMOLO, "Amount", 0, 0 }, { TREMOLO_SPEED, "Speed", 1, 0 }, { TREMOLO_WIDTH, "Sides", 2, 0 } } },
 		{ "RING MOD", RING, 5, { { RING_MIX, "Amount", 0, 0 }, { RING_SPEED, "Speed", 1, 0 }, { RING_DEPTH, "Sweep", 2, 0 }, { RING_ATTACK, "Rise", 3, 0 }, { RING_DECAY, "Fall", 4, 0 } } },
 		{ "GLIDE", RING, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Slide", 1, 0 } } },
-		{ "MASTER", SHARED, 4, { { BRILLIANCE, "Bright", 0, 0 }, { RESONANCE, "Reso", 1, 0 }, { KEY_FOLLOW, "Follow", 2, 0 }, { SPREAD, "Spread", 3, 0 } } },
 	};
 	rows[3] = {
 		{ "PLAYING HARDER", TOUCH, 4, { { HIT_BEND, "Hit bend", 0, 0 }, { PRESS_SPEED, "LFO speed", 1, 0 }, { PRESS_VIBRATO, "Vibrato", 2, 0 }, { PRESS_WAH, "Wah", 3, 0 } } },
@@ -75,10 +74,15 @@ inline Layout make_layout() {
 		{ "KEYBOARD", FILTER, 4, { { LOW_BRIGHT, "Low tone", 0, 0 }, { HIGH_BRIGHT, "High tone", 1, 0 }, { LOW_LOUD, "Low loud", 2, 0 }, { HIGH_LOUD, "High loud", 3, 0 } } },
 		{ "MORE", PULSE, 3, { { WAVE_CURVE, "Curve", 0, 0 }, { SUSTAIN_MODE, "Sustain", 1, 0 }, { PEDAL_WAH, "Pedal wah", 2, 0 } } },
 	};
+	rows[4] = {
+		{ "ECHO", LOUD, 6, { { ECHO, "Amount", 0, 0 }, { ECHO_TIME, "Time", 1, 0 }, { ECHO_REPEATS, "Repeats", 2, 0 }, { ECHO_TONE, "Tone", 3, 0 }, { ECHO_WOBBLE, "Wobble", 4, 0 }, { ECHO_SIDES, "Sides", 5, 0 } } },
+		{ "REVERB", LOUD, 4, { { REVERB, "Amount", 0, 0 }, { REVERB_LENGTH, "Length", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Gap", 3, 0 } } },
+		{ "MASTER", SHARED, 4, { { BRILLIANCE, "Bright", 0, 0 }, { RESONANCE, "Reso", 1, 0 }, { KEY_FOLLOW, "Follow", 2, 0 }, { SPREAD, "Spread", 3, 0 } } },
+	};
 
 	Layout layout;
-	float ends[4] = {};    // how far each row reaches
-	for (int r = 0; r < 4; r++) {
+	float ends[5] = {};    // how far each row reaches
+	for (int r = 0; r < 5; r++) {
 		float x = MARGIN + ROW_LABEL;
 		const float y = r < 2 ? HEADER + r * ROW : HEADER + 2 * ROW + (r - 2) * SHARED_ROW;
 		for (const Group &group : rows[r]) {
@@ -95,25 +99,31 @@ inline Layout make_layout() {
 			layout.width = x - GAP + MARGIN;
 		}
 	}
-	layout.height = HEADER + 2 * ROW + 2 * SHARED_ROW;
-	// The last plate of each full row stretches to the right edge, its knobs staying in the middle of it.
-	int last = -1;
-	for (int r = 0; r < 3; r++) {
-		last += static_cast<int>(rows[r].size());
-		const float extra = layout.width - MARGIN - (ends[r] - GAP);
-		layout.sections[last].width += extra;
+	layout.height = HEADER + 2 * ROW + 3 * SHARED_ROW;
+	// The plates of each shared row widen to fill it, their knobs staying in the middle. The master gain keeps the
+	// bottom right corner.
+	const float out_width = 180;
+	int first = static_cast<int>(rows[0].size() + rows[1].size());
+	for (int r = 2; r < 5; r++) {
+		const int count = static_cast<int>(rows[r].size());
+		const float extra = (layout.width - MARGIN - (ends[r] - GAP) - (r == 4 ? out_width + GAP : 0)) / count;
+		for (int k = 0; k < count; k++) {
+			layout.sections[first + k].x += k * extra;
+			layout.sections[first + k].width += extra;
+		}
 		for (Control &control : layout.controls) {
-			if (control.section == last) {
-				control.x += extra / 2;
+			const int k = control.section - first;
+			if (k >= 0 && k < count) {
+				control.x += std::floor((k + 0.5f) * extra);    // whole points, so neighbours stay a full knob apart
 			}
 		}
+		first += count;
 	}
-	// The master gain sits in the bottom right corner.
-	const float out_width = layout.width - MARGIN - ends[3];
-	const float out_y = HEADER + 2 * ROW + SHARED_ROW;
+	const float out_x = layout.width - MARGIN - out_width;
+	const float out_y = HEADER + 2 * ROW + 2 * SHARED_ROW;
 	const int section = static_cast<int>(layout.sections.size());
-	layout.sections.push_back({ "OUTPUT", 0xE6E9EF, ends[3], out_y, out_width, NONE, 0, CELL_H });
-	Control master = { MASTER_GAIN, "Gain", ends[3], out_y + SECTION_TITLE, section };
+	layout.sections.push_back({ "OUTPUT", 0xE6E9EF, out_x, out_y, out_width, NONE, 0, CELL_H });
+	Control master = { MASTER_GAIN, "Gain", out_x, out_y + SECTION_TITLE, section };
 	master.width = out_width;
 	master.big = true;
 	layout.controls.push_back(master);

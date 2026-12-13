@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "effects.h"
 #include "params.h"
 #include "presets.h"
 
@@ -53,11 +54,15 @@ public:
 		for (int i = 0; i < PARAM_COUNT; i++) {
 			target[i] = position[i] = default_position(i);
 		}
+		echo.set_sample_rate(sample_rate);
+		reverb.set_sample_rate(sample_rate);
 		update(1.0f);
 	}
 
 	void set_sample_rate(float rate) {
 		sample_rate = rate;
+		echo.set_sample_rate(rate);
+		reverb.set_sample_rate(rate);
 		update(1.0f);
 	}
 
@@ -216,6 +221,8 @@ public:
 	void reset() {
 		voices = {};
 		delay = {};
+		echo.clear();
+		reverb.clear();
 		sustain = false;
 		shared_pressure = wheel = wheel_to = 0.0f;
 		expression = expression_to = 1.0f;
@@ -268,8 +275,16 @@ public:
 			left *= 1.0f - value[TREMOLO] * (0.5f + 0.5f * swing);
 			right *= 1.0f - value[TREMOLO] * (0.5f + 0.5f * swing * (1.0f - 2.0f * value[TREMOLO_WIDTH]));
 		}
-		left *= gain * expression;
-		right *= gain * expression;
+		left *= expression;    // the pedal comes before the effects, so their tails ring on
+		right *= expression;
+		echo.next(left, right, value[ECHO], value[ECHO_TIME], value[ECHO_REPEATS], value[ECHO_TONE], value[ECHO_WOBBLE], value[ECHO_SIDES]);
+		reverb.next(left, right, value[REVERB], value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+		if (value[ECHO] > 0.0f || value[REVERB] > 0.0f) {
+			left = held_back(left);
+			right = held_back(right);
+		}
+		left *= gain;
+		right *= gain;
 	}
 
 private:
@@ -333,6 +348,8 @@ private:
 	float pwm_phase[LAYERS] = {};
 	std::array<float, DELAY> delay{};
 	int delay_at = 0;
+	Echo echo;
+	Reverb reverb;
 	uint32_t counter = 0;
 	int tick = 0;
 

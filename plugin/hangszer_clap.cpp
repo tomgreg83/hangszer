@@ -40,7 +40,7 @@ Plugin *self_of(const clap_plugin_t *p) { return static_cast<Plugin *>(p->plugin
 const char *const FEATURES[] = { CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO, nullptr };
 
 const clap_plugin_descriptor_t DESCRIPTOR = {
-	CLAP_VERSION_INIT, "dev.hangszer.synth", "GT83", "GT83", "", "", "", "0.9.0",
+	CLAP_VERSION_INIT, "dev.hangszer.synth", "GT83", "GT83", "", "", "", "0.10.0",
 	"Two layers with resonant filters and sweeps, touch response, LFO movement, ring modulator, gliding and stereo chorus.", FEATURES
 };
 
@@ -341,8 +341,8 @@ const clap_plugin_state_t STATE = { state_save, state_load };
 
 // Pages of up to 8 knobs, which Bitwig shows on the device.
 using namespace synth;
-const int PAGE_COUNT = 14;
-const char *const PAGE_NAMES[PAGE_COUNT] = { "1 Source", "1 Filter", "1 Shape", "2 Source", "2 Filter", "2 Shape", "Motion + Chorus", "Touch", "Master", "Ring + Glide", "Voices", "Playing + LFO", "Tremolo + Pitch", "Waves + Keys" };
+const int PAGE_COUNT = 16;
+const char *const PAGE_NAMES[PAGE_COUNT] = { "1 Source", "1 Filter", "1 Shape", "2 Source", "2 Filter", "2 Shape", "Motion + Chorus", "Touch", "Master", "Ring + Glide", "Voices", "Playing + LFO", "Tremolo + Pitch", "Waves + Keys", "Echo", "Reverb" };
 const int PAGES[PAGE_COUNT][8] = {
 	{ SAW, SQUARE, PULSE_WIDTH, SINE, NOISE, PWM_SPEED, PWM_DEPTH, VOLUME },
 	{ HP_CUTOFF, HP_RESONANCE, LP_CUTOFF, LP_RESONANCE, SWEEP_START, SWEEP_PEAK, SWEEP_ATTACK, SWEEP_DECAY },
@@ -358,6 +358,8 @@ const int PAGES[PAGE_COUNT][8] = {
 	{ HIT_BEND, PRESS_SPEED, PRESS_VIBRATO, PRESS_WAH, LFO_SHAPE, LFO_OWN, SUSTAIN_MODE, PEDAL_WAH },
 	{ TREMOLO, TREMOLO_SPEED, TREMOLO_WIDTH, OCTAVE_1, FIFTH, FIFTH_2, WAVE_CURVE, -1 },
 	{ TRIANGLE, TRIANGLE_2, SLOPE, SLOPE_2, LOW_BRIGHT, HIGH_BRIGHT, LOW_LOUD, HIGH_LOUD },
+	{ ECHO, ECHO_TIME, ECHO_REPEATS, ECHO_TONE, ECHO_WOBBLE, ECHO_SIDES, -1, -1 },
+	{ REVERB, REVERB_LENGTH, REVERB_TONE, REVERB_GAP, -1, -1, -1, -1 },
 };
 
 uint32_t pages_count(const clap_plugin_t *) { return PAGE_COUNT; }

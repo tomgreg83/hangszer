@@ -206,7 +206,7 @@ inline Art paint(const panel::Layout &layout) {
 	for (int r = 0; r < 2; r++) {
 		text(r == 0 ? @"1" : @"2", MARGIN - 5, HEADER + r * ROW + SECTION_TITLE + CELL_H + GRAPH_EXTRA / 2 - 14, 24, 22, NSFontWeightHeavy, colour(0xC4C8D1));
 	}
-	text(@"1+2", MARGIN - 7, HEADER + 2 * ROW + SHARED_ROW / 2 + SECTION_TITLE + 22, 30, 11, NSFontWeightHeavy, colour(0xC4C8D1));
+	text(@"1+2", MARGIN - 7, HEADER + 2 * ROW + SHARED_ROW + SECTION_TITLE + 22, 30, 11, NSFontWeightHeavy, colour(0xC4C8D1));
 
 	// The raised button the ready-made sounds menu sits on. (The view puts the menu itself on top.)
 	const NSRect button = NSMakeRect(layout.width - MARGIN - 180, 9, 180, 26);

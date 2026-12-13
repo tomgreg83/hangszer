@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
 		uint32_t width = 0, height = 0;
 		gui->get_size(plugin, &width, &height);
 		expect("the panel fits a laptop screen (width)", width > 800 && width < 1400, width);
-		expect("...and in height", height > 300 && height < 760, height);
+		expect("...and in height", height > 300 && height < 820, height);
 
 		const panel::Layout layout = panel::make_layout();
 		std::vector<int> seen(synth::PARAM_COUNT, 0);
