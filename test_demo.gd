@@ -173,14 +173,16 @@ func _init() -> void:
 			key_event(k, false)
 
 		var sliders: Array = panel._sliders
-		expect("a slider for every knob", sliders.size() == synth.get_param_count() and sliders.size() == 19, str(sliders.size()))
+		expect("a slider for every layer 1 knob", sliders.size() == 19 and synth.get_param_count() == 50, str(sliders.size()))
 		expect("no control takes the keyboard", sliders.all(func(x): return x.focus_mode == Control.FOCUS_NONE) and panel._presets.focus_mode == Control.FOCUS_NONE)
 		sliders[7].value = 0.25
 		expect("moving a slider turns the knob", is_equal_approx(synth.get_param(7), 0.25))
 		panel.save_path = "user://test_synth_sound.json"
 		panel.save()
+		var hidden: float = synth.get_param(38)    # detune: no slider yet, still part of the sound
 		synth.load_preset("Wind")
 		panel.load_saved()
+		expect("...including the knobs without sliders", is_equal_approx(synth.get_param(38), hidden))
 		expect("Save then Load brings back the sound", is_equal_approx(synth.get_param(7), 0.25) and is_equal_approx(sliders[7].value, 0.25))
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(panel.save_path))
 

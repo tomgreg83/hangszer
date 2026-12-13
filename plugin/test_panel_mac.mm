@@ -1,0 +1,129 @@
+// Headless check of the plug-in's panel: no window is opened. It draws the panel into a picture (bin/panel.png),
+// turns a knob with made-up mouse events and checks that the host is told about it.
+#import <Cocoa/Cocoa.h>
+#include <clap/clap.h>
+#include <dlfcn.h>
+
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+#include "panel_layout.h"
+
+static int failed = 0;
+static void expect(const char *name, bool ok, double value = 0) {
+	std::printf("%s  %s   %.3f\n", ok ? "PASS" : "FAIL", name, value);
+	failed += ok ? 0 : 1;
+}
+
+struct Told { uint16_t type; int id; double value; };
+static std::vector<Told> told;
+static bool push(const clap_output_events_t *, const clap_event_header_t *h) {
+	if (h->type == CLAP_EVENT_PARAM_VALUE) {
+		const auto *e = reinterpret_cast<const clap_event_param_value_t *>(h);
+		told.push_back({ h->type, static_cast<int>(e->param_id), e->value });
+	} else {
+		told.push_back({ h->type, static_cast<int>(reinterpret_cast<const clap_event_param_gesture_t *>(h)->param_id), 0 });
+	}
+	return true;
+}
+static uint32_t no_events(const clap_input_events_t *) { return 0; }
+static const clap_event_header_t *no_event(const clap_input_events_t *, uint32_t) { return nullptr; }
+
+static NSEvent *mouse(NSEventType type, NSView *view, float x, float y) {
+	return [NSEvent mouseEventWithType:type location:[view convertPoint:NSMakePoint(x, y) toView:nil] modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1];
+}
+
+int main(int argc, char **argv) {
+	@autoreleasepool {
+		[NSApplication sharedApplication];
+		void *library = dlopen(argc > 1 ? argv[1] : "", RTLD_NOW);
+		if (!library) {
+			std::printf("FAIL  could not load: %s\n", dlerror());
+			return 1;
+		}
+		const auto *entry = static_cast<const clap_plugin_entry_t *>(dlsym(library, "clap_entry"));
+		entry->init(argv[1]);
+		const auto *factory = static_cast<const clap_plugin_factory_t *>(entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
+		clap_host_t host = {};
+		host.clap_version = CLAP_VERSION_INIT;
+		host.get_extension = [](const clap_host_t *, const char *) -> const void * { return nullptr; };
+		const clap_plugin_t *plugin = factory->create_plugin(factory, &host, factory->get_plugin_descriptor(factory, 0)->id);
+		plugin->init(plugin);
+		const auto *gui = static_cast<const clap_plugin_gui_t *>(plugin->get_extension(plugin, CLAP_EXT_GUI));
+		const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
+		expect("the plug-in offers a Mac panel", gui && gui->is_api_supported(plugin, CLAP_WINDOW_API_COCOA, false) && gui->create(plugin, CLAP_WINDOW_API_COCOA, false));
+
+		uint32_t width = 0, height = 0;
+		gui->get_size(plugin, &width, &height);
+		expect("the panel fits a laptop screen (width)", width > 800 && width < 1400, width);
+		expect("...and in height", height > 300 && height < 700, height);
+
+		const panel::Layout layout = panel::make_layout();
+		std::vector<int> seen(synth::PARAM_COUNT, 0);
+		bool apart = true;
+		for (size_t i = 0; i < layout.controls.size(); i++) {
+			seen[layout.controls[i].id]++;
+			for (size_t j = i + 1; j < layout.controls.size(); j++) {
+				apart = apart && (std::fabs(layout.controls[i].x - layout.controls[j].x) >= panel::CELL_W || std::fabs(layout.controls[i].y - layout.controls[j].y) >= panel::CELL_H);
+			}
+		}
+		bool once = true;
+		for (int count : seen) {
+			once = once && count == 1;
+		}
+		expect("every control is on the panel exactly once", once, layout.controls.size());
+		expect("no two knobs overlap", apart);
+
+		// The graphs stay inside their box whatever the sliders say, and show the sustain level.
+		bool inside = true;
+		for (float at : { 0.0f, 1.0f }) {
+			for (auto kind : { panel::VOLUME_GRAPH, panel::SWEEP_GRAPH }) {
+				for (const panel::GraphPoint &p : panel::graph_points(kind, synth::LAYER_SIZE, [&](int) { return at; })) {
+					inside = inside && p.x >= 0 && p.x <= 1.0001f && p.y >= -0.0001f && p.y <= 1.0001f;
+				}
+			}
+		}
+		expect("the graphs stay in their boxes at the extremes", inside);
+		const auto shape = panel::graph_points(panel::VOLUME_GRAPH, 0, [](int id) { return id == synth::SUSTAIN ? 0.3f : 0.5f; });
+		expect("the volume graph shows the sustain level", std::fabs(shape[shape.size() - 17].y - 0.3f) < 0.001f, shape[shape.size() - 17].y);
+
+		NSView *parent = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
+		clap_window_t window = {};
+		window.api = CLAP_WINDOW_API_COCOA;
+		window.cocoa = (__bridge void *)parent;
+		gui->set_parent(plugin, &window);
+		gui->show(plugin);
+		expect("the panel sits inside the host's window", parent.subviews.count == 1);
+		NSView *view = parent.subviews.firstObject;
+
+		NSBitmapImageRep *picture = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+		[view cacheDisplayInRect:view.bounds toBitmapImageRep:picture];
+		[[picture representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"bin/panel.png" atomically:YES];
+
+		// Drag the first knob (Saw, layer 1) down, all the way.
+		const panel::Control &saw = layout.controls[0];
+		const float x = saw.x + panel::CELL_W / 2, y = saw.y + 22;
+		[view mouseDown:mouse(NSEventTypeLeftMouseDown, view, x, y)];
+		[view mouseDragged:mouse(NSEventTypeLeftMouseDragged, view, x, y + 400)];
+		[view mouseUp:mouse(NSEventTypeLeftMouseUp, view, x, y + 400)];
+		double value = -1;
+		params->get_value(plugin, saw.id, &value);
+		expect("dragging down turns the knob down", value == 0.0, value);
+
+		clap_input_events_t in = { nullptr, no_events, no_event };
+		clap_output_events_t out = { nullptr, push };
+		params->flush(plugin, &in, &out);
+		expect("the host is told: grabbed, moved, let go",
+				told.size() == 3 && told[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && told[1].type == CLAP_EVENT_PARAM_VALUE && told[1].id == saw.id && told[1].value == 0.0 && told[2].type == CLAP_EVENT_PARAM_GESTURE_END,
+				told.size());
+
+		gui->hide(plugin);
+		gui->destroy(plugin);
+		expect("closing the panel removes it", parent.subviews.count == 0);
+		plugin->destroy(plugin);
+		entry->deinit();
+	}
+	std::printf(failed ? "%d FAILED\n" : "all passed\n", failed);
+	return failed ? 1 : 0;
+}

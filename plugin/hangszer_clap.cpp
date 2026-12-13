@@ -2,18 +2,36 @@
 // It only passes notes and knob moves to the engine and hands the sound back.
 #include <clap/clap.h>
 
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 
 #include "../engine/synth.h"
+#ifdef __APPLE__
+#include "panel.h"
+#include "panel_layout.h"
+#endif
 
 namespace {
 
+// Something the person did on the panel, waiting to be passed on to the host (for undo, automation and saving).
+struct Move {
+	uint16_t type;
+	uint32_t id;
+	float value;
+};
+
+constexpr unsigned MOVES = 1024;
+
 struct Plugin {
 	clap_plugin_t clap;
+	const clap_host_t *host = nullptr;
 	synth::Synth engine;
 	std::atomic<float> knobs[synth::PARAM_COUNT];    // 0..1; read by the host's screen while audio runs
+	std::array<Move, MOVES> moves{};
+	std::atomic<unsigned> moved{ 0 }, passed{ 0 };
+	void *view = nullptr;
 };
 
 Plugin *self_of(const clap_plugin_t *p) { return static_cast<Plugin *>(p->plugin_data); }
@@ -21,8 +39,8 @@ Plugin *self_of(const clap_plugin_t *p) { return static_cast<Plugin *>(p->plugin
 const char *const FEATURES[] = { CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO, nullptr };
 
 const clap_plugin_descriptor_t DESCRIPTOR = {
-	CLAP_VERSION_INIT, "dev.hangszer.synth", "Hangszer Synth", "Hangszer", "", "", "", "0.2.0",
-	"One layer: saw, square, sine and noise through two resonant filters with a sweep.", FEATURES
+	CLAP_VERSION_INIT, "dev.hangszer.synth", "Hangszer Synth", "Hangszer", "", "", "", "0.4.0",
+	"Two layers with resonant filters and sweeps, LFO movement and stereo chorus.", FEATURES
 };
 
 // Audio: one stereo output.
@@ -87,11 +105,35 @@ void handle(Plugin *self, const clap_event_header_t *header) {
 	}
 }
 
+// Tells the host what was done on the panel.
+void pass_on(Plugin *self, const clap_output_events_t *out) {
+	for (unsigned at = self->passed.load(); at != self->moved.load(); self->passed.store(++at)) {
+		const Move &move = self->moves[at % MOVES];
+		if (move.type == CLAP_EVENT_PARAM_VALUE) {
+			clap_event_param_value_t event = {};
+			event.header = { sizeof(event), 0, CLAP_CORE_EVENT_SPACE_ID, move.type, 0 };
+			event.param_id = move.id;
+			event.note_id = -1;
+			event.port_index = -1;
+			event.channel = -1;
+			event.key = -1;
+			event.value = move.value;
+			out->try_push(out, &event.header);
+		} else {
+			clap_event_param_gesture_t event = {};
+			event.header = { sizeof(event), 0, CLAP_CORE_EVENT_SPACE_ID, move.type, 0 };
+			event.param_id = move.id;
+			out->try_push(out, &event.header);
+		}
+	}
+}
+
 clap_process_status process(const clap_plugin_t *p, const clap_process_t *block) {
 	Plugin *self = self_of(p);
 	if (block->audio_outputs_count < 1 || !block->audio_outputs[0].data32) {
 		return CLAP_PROCESS_ERROR;
 	}
+	pass_on(self, block->out_events);
 	for (int i = 0; i < synth::PARAM_COUNT; i++) {
 		self->engine.set_param(i, self->knobs[i]);
 	}
@@ -108,9 +150,13 @@ clap_process_status process(const clap_plugin_t *p, const clap_process_t *block)
 			handle(self, header);
 			next_event++;
 		}
-		const float sample = self->engine.next();
-		for (uint32_t channel = 0; channel < out.channel_count; channel++) {
-			out.data32[channel][i] = sample;
+		float left, right;
+		self->engine.next(left, right);
+		if (out.channel_count >= 2) {
+			out.data32[0][i] = left;
+			out.data32[1][i] = right;
+		} else if (out.channel_count == 1) {
+			out.data32[0][i] = 0.5f * (left + right);
 		}
 	}
 	return CLAP_PROCESS_CONTINUE;
@@ -152,7 +198,8 @@ bool params_to_text(const clap_plugin_t *, clap_id id, double value, char *out, 
 
 bool params_from_text(const clap_plugin_t *, clap_id, const char *, double *) { return false; }
 
-void params_flush(const clap_plugin_t *p, const clap_input_events_t *in, const clap_output_events_t *) {
+void params_flush(const clap_plugin_t *p, const clap_input_events_t *in, const clap_output_events_t *out) {
+	pass_on(self_of(p), out);
 	for (uint32_t i = 0; i < in->size(in); i++) {
 		handle(self_of(p), in->get(in, i));
 	}
@@ -217,18 +264,23 @@ bool state_load(const clap_plugin_t *p, const clap_istream_t *stream) {
 const clap_plugin_state_t STATE = { state_save, state_load };
 
 // Pages of up to 8 knobs, which Bitwig shows on the device.
-const char *const PAGE_NAMES[] = { "Source", "Filter", "Sweep", "Volume" };
-const int PAGES[4][8] = {
-	{ synth::SAW, synth::SQUARE, synth::PULSE_WIDTH, synth::SINE, synth::NOISE, -1, -1, synth::VOLUME },
-	{ synth::HP_CUTOFF, synth::HP_RESONANCE, synth::LP_CUTOFF, synth::LP_RESONANCE, synth::SWEEP_START, synth::SWEEP_PEAK, synth::SWEEP_ATTACK, synth::SWEEP_DECAY },
-	{ synth::SWEEP_START, synth::SWEEP_PEAK, synth::SWEEP_ATTACK, synth::SWEEP_DECAY, synth::SWEEP_RELEASE, -1, -1, -1 },
-	{ synth::ATTACK, synth::DECAY, synth::SUSTAIN, synth::RELEASE, synth::VOLUME, -1, -1, -1 },
+using namespace synth;
+const int PAGE_COUNT = 7;
+const char *const PAGE_NAMES[PAGE_COUNT] = { "1 Source", "1 Filter", "1 Shape", "2 Source", "2 Filter", "2 Shape", "Motion + Chorus" };
+const int PAGES[PAGE_COUNT][8] = {
+	{ SAW, SQUARE, PULSE_WIDTH, SINE, NOISE, PWM_SPEED, PWM_DEPTH, VOLUME },
+	{ HP_CUTOFF, HP_RESONANCE, LP_CUTOFF, LP_RESONANCE, SWEEP_START, SWEEP_PEAK, SWEEP_ATTACK, SWEEP_DECAY },
+	{ ATTACK, DECAY, SUSTAIN, RELEASE, SWEEP_RELEASE, -1, -1, -1 },
+	{ SAW_2, SQUARE_2, PULSE_WIDTH_2, SINE_2, NOISE_2, PWM_SPEED_2, PWM_DEPTH_2, VOLUME_2 },
+	{ HP_CUTOFF_2, HP_RESONANCE_2, LP_CUTOFF_2, LP_RESONANCE_2, SWEEP_START_2, SWEEP_PEAK_2, SWEEP_ATTACK_2, SWEEP_DECAY_2 },
+	{ ATTACK_2, DECAY_2, SUSTAIN_2, RELEASE_2, SWEEP_RELEASE_2, DETUNE, OCTAVE_2, VOLUME_2 },
+	{ LFO_SPEED, LFO_PITCH, LFO_FILTER, LFO_VOLUME, CHORUS, CHORUS_SPEED, DETUNE, -1 },
 };
 
-uint32_t pages_count(const clap_plugin_t *) { return 4; }
+uint32_t pages_count(const clap_plugin_t *) { return PAGE_COUNT; }
 
 bool pages_get(const clap_plugin_t *, uint32_t index, clap_remote_controls_page_t *page) {
-	if (index >= 4) {
+	if (index >= PAGE_COUNT) {
 		return false;
 	}
 	*page = {};
@@ -243,8 +295,102 @@ bool pages_get(const clap_plugin_t *, uint32_t index, clap_remote_controls_page_
 
 const clap_plugin_remote_controls_t REMOTE_CONTROLS = { pages_count, pages_get };
 
+#ifdef __APPLE__
+// The panel.
+void record(Plugin *self, uint16_t type, int id, float value) {
+	const unsigned at = self->moved.load();
+	if (at - self->passed.load() < MOVES) {
+		self->moves[at % MOVES] = { type, static_cast<uint32_t>(id), value };
+		self->moved.store(at + 1);
+	}
+	// Ask the host to collect it, in case no sound is running.
+	if (self->host && self->host->get_extension) {
+		const auto *ext = static_cast<const clap_host_params_t *>(self->host->get_extension(self->host, CLAP_EXT_PARAMS));
+		if (ext && ext->request_flush) {
+			ext->request_flush(self->host);
+		}
+	}
+}
+
+float panel_get(void *context, int id) { return static_cast<Plugin *>(context)->knobs[id]; }
+void panel_grab(void *context, int id) { record(static_cast<Plugin *>(context), CLAP_EVENT_PARAM_GESTURE_BEGIN, id, 0); }
+void panel_release(void *context, int id) { record(static_cast<Plugin *>(context), CLAP_EVENT_PARAM_GESTURE_END, id, 0); }
+void panel_turn(void *context, int id, float position) {
+	Plugin *self = static_cast<Plugin *>(context);
+	self->knobs[id] = synth::clamp01(position);
+	record(self, CLAP_EVENT_PARAM_VALUE, id, synth::clamp01(position));
+}
+
+bool gui_supported(const clap_plugin_t *, const char *api, bool floating) { return !floating && !std::strcmp(api, CLAP_WINDOW_API_COCOA); }
+bool gui_preferred(const clap_plugin_t *, const char **api, bool *floating) {
+	*api = CLAP_WINDOW_API_COCOA;
+	*floating = false;
+	return true;
+}
+bool gui_create(const clap_plugin_t *p, const char *api, bool floating) {
+	Plugin *self = self_of(p);
+	if (!gui_supported(p, api, floating)) {
+		return false;
+	}
+	if (!self->view) {
+		self->view = panel::create({ self, panel_get, panel_grab, panel_turn, panel_release });
+	}
+	return self->view != nullptr;
+}
+void gui_destroy(const clap_plugin_t *p) {
+	Plugin *self = self_of(p);
+	if (self->view) {
+		panel::destroy(self->view);
+		self->view = nullptr;
+	}
+}
+bool gui_scale(const clap_plugin_t *, double) { return false; }    // a Mac handles sharp screens by itself
+bool gui_size(const clap_plugin_t *, uint32_t *width, uint32_t *height) {
+	const panel::Layout layout = panel::make_layout();
+	*width = static_cast<uint32_t>(layout.width);
+	*height = static_cast<uint32_t>(layout.height);
+	return true;
+}
+bool gui_resizable(const clap_plugin_t *) { return false; }
+bool gui_hints(const clap_plugin_t *, clap_gui_resize_hints_t *) { return false; }
+bool gui_adjust(const clap_plugin_t *p, uint32_t *width, uint32_t *height) { return gui_size(p, width, height); }
+bool gui_resize(const clap_plugin_t *p, uint32_t width, uint32_t height) {
+	uint32_t w, h;
+	gui_size(p, &w, &h);
+	return width == w && height == h;
+}
+bool gui_parent(const clap_plugin_t *p, const clap_window_t *window) {
+	if (!self_of(p)->view) {
+		return false;
+	}
+	panel::attach(self_of(p)->view, window->cocoa);
+	return true;
+}
+bool gui_transient(const clap_plugin_t *, const clap_window_t *) { return false; }
+void gui_title(const clap_plugin_t *, const char *) {}
+bool gui_show(const clap_plugin_t *p) {
+	if (self_of(p)->view) {
+		panel::show(self_of(p)->view, true);
+	}
+	return self_of(p)->view != nullptr;
+}
+bool gui_hide(const clap_plugin_t *p) {
+	if (self_of(p)->view) {
+		panel::show(self_of(p)->view, false);
+	}
+	return self_of(p)->view != nullptr;
+}
+
+const clap_plugin_gui_t GUI = { gui_supported, gui_preferred, gui_create, gui_destroy, gui_scale, gui_size, gui_resizable, gui_hints, gui_adjust, gui_resize, gui_parent, gui_transient, gui_title, gui_show, gui_hide };
+#endif
+
 bool init(const clap_plugin_t *) { return true; }
-void destroy(const clap_plugin_t *p) { delete self_of(p); }
+void destroy(const clap_plugin_t *p) {
+#ifdef __APPLE__
+	gui_destroy(p);
+#endif
+	delete self_of(p);
+}
 bool activate(const clap_plugin_t *p, double rate, uint32_t, uint32_t) {
 	self_of(p)->engine.set_sample_rate(static_cast<float>(rate));
 	return true;
@@ -265,6 +411,11 @@ const void *get_extension(const clap_plugin_t *, const char *id) {
 	if (!std::strcmp(id, CLAP_EXT_PARAMS)) {
 		return &PARAMS_EXT;
 	}
+#ifdef __APPLE__
+	if (!std::strcmp(id, CLAP_EXT_GUI)) {
+		return &GUI;
+	}
+#endif
 	if (!std::strcmp(id, CLAP_EXT_STATE)) {
 		return &STATE;
 	}
@@ -280,11 +431,12 @@ const clap_plugin_descriptor_t *plugin_descriptor(const clap_plugin_factory_t *,
 	return index == 0 ? &DESCRIPTOR : nullptr;
 }
 
-const clap_plugin_t *create_plugin(const clap_plugin_factory_t *, const clap_host_t *, const char *id) {
+const clap_plugin_t *create_plugin(const clap_plugin_factory_t *, const clap_host_t *host, const char *id) {
 	if (std::strcmp(id, DESCRIPTOR.id)) {
 		return nullptr;
 	}
 	Plugin *self = new Plugin();
+	self->host = host;
 	for (int i = 0; i < synth::PARAM_COUNT; i++) {
 		self->knobs[i] = synth::default_position(i);
 	}

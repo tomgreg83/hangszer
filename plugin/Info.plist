@@ -6,6 +6,6 @@
 	<key>CFBundleIdentifier</key><string>dev.hangszer.synth</string>
 	<key>CFBundleName</key><string>Hangszer Synth</string>
 	<key>CFBundlePackageType</key><string>BNDL</string>
-	<key>CFBundleVersion</key><string>0.2.0</string>
+	<key>CFBundleVersion</key><string>0.4.0</string>
 </dict>
 </plist>

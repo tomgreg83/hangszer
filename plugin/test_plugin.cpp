@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../engine/params.h"
@@ -55,6 +56,7 @@ static void preset(const char *name) {
 }
 
 static const int RATE = 48000;
+static std::vector<float> last_right;    // the right channel of the latest run
 
 static std::vector<float> run(const clap_plugin_t *plugin, double seconds) {
 	const int frames = static_cast<int>(seconds * RATE);
@@ -63,13 +65,16 @@ static std::vector<float> run(const clap_plugin_t *plugin, double seconds) {
 	clap_audio_buffer_t out = {};
 	out.data32 = channels;
 	out.channel_count = 2;
+	clap_output_events_t none = { nullptr, [](const clap_output_events_t *, const clap_event_header_t *) { return true; } };
 	clap_process_t block = {};
+	block.out_events = &none;
 	block.frames_count = frames;
 	block.audio_outputs = &out;
 	block.audio_outputs_count = 1;
 	block.in_events = &IN;
 	plugin->process(plugin, &block);
 	events.clear();
+	last_right = right;
 	return left;
 }
 
@@ -80,6 +85,43 @@ static float peak(const std::vector<float> &s, double from = 0, double to = -1) 
 		p = std::fmax(p, std::fabs(s[i]));
 	}
 	return p;
+}
+
+static double loudness(const std::vector<float> &s, double from, double to) {
+	double sum = 0;
+	const size_t a = static_cast<size_t>(from * RATE), b = static_cast<size_t>(to * RATE);
+	for (size_t i = a; i < b; i++) {
+		sum += s[i] * s[i];
+	}
+	return std::sqrt(sum / (b - a));
+}
+
+// Measures something in every 50 ms slice and returns how much it varies: highest / lowest.
+template <typename F>
+static double movement(const std::vector<float> &s, F measure) {
+	double low = 1e9, high = 0;
+	for (double t = 0.2; t + 0.05 <= double(s.size()) / RATE; t += 0.05) {
+		const double m = measure(s, t, t + 0.05);
+		low = std::fmin(low, m);
+		high = std::fmax(high, m);
+	}
+	return high / std::fmax(low, 1e-9);
+}
+
+// Starts from the plain sine, changes some knobs (in real values), holds one note and returns the sound.
+static std::vector<float> hold(const clap_plugin_t *plugin, std::vector<std::pair<int, float>> changes, int key = 48, double seconds = 3) {
+	plugin->reset(plugin);
+	preset("Pure sine");
+	for (auto &change : changes) {
+		knob(change.first, synth::to_position(change.first, change.second));
+	}
+	note(CLAP_EVENT_NOTE_ON, key);
+	const std::vector<float> s = run(plugin, seconds);
+	const std::vector<float> right = last_right;
+	note(CLAP_EVENT_NOTE_OFF, -1);
+	run(plugin, 0.5);
+	last_right = right;
+	return s;
 }
 
 // How bright a stretch of sound is: how much it changes from sample to sample, compared to how loud it is.
@@ -138,7 +180,7 @@ int main(int argc, char **argv) {
 	const auto *params = static_cast<const clap_plugin_params_t *>(plugin->get_extension(plugin, CLAP_EXT_PARAMS));
 	const auto *state = static_cast<const clap_plugin_state_t *>(plugin->get_extension(plugin, CLAP_EXT_STATE));
 	const auto *pages = static_cast<const clap_plugin_remote_controls_t *>(plugin->get_extension(plugin, CLAP_EXT_REMOTE_CONTROLS));
-	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 4);
+	expect("it offers knobs, saving and knob pages", params && state && pages && pages->count(plugin) == 7);
 	expect("it has every knob", params->count(plugin) == synth::PARAM_COUNT, params->count(plugin));
 	char text[64];
 	params->value_to_text(plugin, synth::LP_CUTOFF, synth::default_position(synth::LP_CUTOFF), text, sizeof(text));
@@ -198,6 +240,42 @@ int main(int argc, char **argv) {
 	note(CLAP_EVENT_NOTE_OFF, -1);
 	run(plugin, 0.5);
 
+	using namespace synth;
+	s = hold(plugin, {}, 69);
+	expect("plain sine: steady, and the same left and right", movement(s, loudness) < 1.05 && s == last_right, movement(s, loudness));
+	s = hold(plugin, { { VOLUME_2, 0.7f }, { DETUNE, 15 } }, 69);
+	expect("two detuned layers swell and fade against each other", movement(s, loudness) > 1.5, movement(s, loudness));
+	s = hold(plugin, { { VOLUME, 0 }, { VOLUME_2, 0.7f }, { OCTAVE_2, 1 } }, 69);
+	expect("layer 2 an octave up is 880 Hz", std::fabs(pitch(s) - 880) < 1, pitch(s));
+	const std::vector<std::pair<int, float>> square = { { SINE, 0 }, { SQUARE, 1 }, { PULSE_WIDTH, 0.5f }, { LP_CUTOFF, 6000 } };
+	auto with = [&](int id, float v, int id2 = -1, float v2 = 0) {
+		std::vector<std::pair<int, float>> c = square;
+		c.push_back({ id, v });
+		if (id2 >= 0) {
+			c.push_back({ id2, v2 });
+		}
+		return hold(plugin, c);
+	};
+	const double still = movement(with(PWM_DEPTH, 0), brightness);
+	const double moving = movement(with(PWM_DEPTH, 1, PWM_SPEED, 1), brightness);
+	expect("pulse width movement changes the tone over time", moving > still * 1.2, moving / still);
+	s = with(LFO_FILTER, 3, LFO_SPEED, 1);
+	expect("LFO to filter opens and closes it", movement(s, brightness) > still * 2, movement(s, brightness) / still);
+	s = hold(plugin, { { LFO_VOLUME, 1 }, { LFO_SPEED, 1 } }, 69);
+	expect("LFO to volume pulses the loudness", movement(s, loudness) > 3, movement(s, loudness));
+	s = hold(plugin, { { LFO_PITCH, 100 }, { LFO_SPEED, 0.5f } }, 69);
+	const double bend = movement(s, [](const std::vector<float> &v, double from, double to) {
+		return pitch(std::vector<float>(v.begin() + static_cast<size_t>(from * RATE), v.begin() + static_cast<size_t>(to * RATE)), 0.001);
+	});
+	expect("LFO to pitch bends the note up and down", bend > 1.08, bend);
+	s = hold(plugin, { { CHORUS, 1 }, { CHORUS_SPEED, 1 } }, 69);
+	double apart = 0;
+	for (size_t i = RATE; i < s.size(); i++) {
+		apart = std::fmax(apart, std::fabs(s[i] - last_right[i]));
+	}
+	expect("chorus makes left and right differ", apart > 0.02, apart);
+	plugin->reset(plugin);
+
 	// The worst case: everything full, 16 notes, both resonances up, then the other extreme.
 	for (double extreme : { 1.0, 0.0 }) {
 		for (int i = 0; i < synth::PARAM_COUNT; i++) {
@@ -241,6 +319,18 @@ int main(int argc, char **argv) {
 	state->load(plugin, &in);
 	params->get_value(plugin, synth::LP_CUTOFF, &value);
 	expect("...and loaded back", std::fabs(value - synth::to_position(synth::LP_CUTOFF, 400)) < 1e-5, value);
+
+	const uint32_t old_head[2] = { 0x315a5348, 19 };
+	float old_knobs[19];
+	for (float &k : old_knobs) {
+		k = 0.25f;
+	}
+	saved.assign(reinterpret_cast<const char *>(old_head), sizeof(old_head));
+	saved.append(reinterpret_cast<const char *>(old_knobs), sizeof(old_knobs));
+	read_at = 0;
+	const bool loaded = state->load(plugin, &in);
+	params->get_value(plugin, synth::LP_CUTOFF, &value);
+	expect("a project from the one-layer version still loads", loaded && std::fabs(value - 0.25) < 1e-5, value);
 
 	plugin->stop_processing(plugin);
 	plugin->deactivate(plugin);

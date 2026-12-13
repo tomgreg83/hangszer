@@ -118,9 +118,12 @@ int32_t SynthStreamPlayback::_mix(AudioFrame *buffer, float rate_scale, int32_t 
 		}
 	}
 	for (int32_t i = 0; i < frames; i++) {
-		const float sample = playing ? engine.next() : 0.0f;
-		buffer[i].left = sample;
-		buffer[i].right = sample;
+		float left = 0.0f, right = 0.0f;
+		if (playing) {
+			engine.next(left, right);
+		}
+		buffer[i].left = left;
+		buffer[i].right = right;
 	}
 	return frames;
 }

@@ -1,7 +1,8 @@
 extends PanelContainer
 ## The synth's controls: one upright slider per knob, grouped and coloured by section, plus ready-made sounds and
 ## Save / Load. Set `synth` (a SynthStream) before adding this to the scene. It builds itself from the engine's own
-## list of knobs, so a new knob in the engine shows up here by itself.
+## list of knobs. For now it shows layer 1 only (the sections in COLORS); ready-made sounds and Save / Load cover
+## every knob.
 
 const COLORS := {"Source": Color("e8b060"), "Filter": Color("62c4b6"), "Sweep": Color("e07a86"), "Volume": Color("a898e0")}
 
@@ -42,6 +43,8 @@ func _ready() -> void:
 	var section := ""
 	for i in synth.get_param_count():
 		var info: Dictionary = synth.get_param_info(i)
+		if not COLORS.has(info.section):
+			continue
 		if info.section != section:
 			section = info.section
 			row = _add_section(strip, section)
@@ -58,7 +61,7 @@ func refresh() -> void:
 
 func save() -> void:
 	var sound := {}
-	for i in _sliders.size():
+	for i in synth.get_param_count():
 		var info: Dictionary = synth.get_param_info(i)
 		sound[info.section + " / " + info.name] = synth.get_param(i)
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
@@ -74,7 +77,7 @@ func load_saved() -> void:
 	if not sound is Dictionary:
 		_readout.text = "No saved sound found"
 		return
-	for i in _sliders.size():
+	for i in synth.get_param_count():
 		var info: Dictionary = synth.get_param_info(i)
 		var value = sound.get(info.section + " / " + info.name)
 		if value is float:    # a knob that did not exist when the sound was saved keeps its setting

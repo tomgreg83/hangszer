@@ -122,6 +122,12 @@ Other synths may follow. Wanted: 2 oscillators, noise, filters, LFOs, ADSR, ring
 - **One installed copy**, `~/Library/Audio/Plug-Ins/CLAP/HangszerSynth.clap`. After engine changes: `sh plugin/build_mac.sh install` (tests, then replaces it); he restarts Bitwig. The old test tone plug-in is removed.
 - Godot build (Mac): `PYTHONPATH=thirdparty/scons python3 -m SCons arch=arm64 -j12`; built against godot-cpp 4.5, runs in 4.7.1. After a fresh clone open the project once in the editor (or `--headless --import`). CLAP 1.2.11 in `thirdparty/clap`.
 - All tests pass headless (plug-in test + four Godot tests). 16 notes use about 1.5% of one core on the M5 Pro. He played it in Bitwig (2026-12-12): knobs work, but the sound is far duller than the CS-80 (one layer, one shared pitch, nothing moves, no chorus or stereo).
-- Not done: Windows/Linux builds (`synth.gdextension` has only the Mac line), a designed plug-in panel.
+- Not done: Windows/Linux builds (`synth.gdextension` has only the Mac line).
 - **The goal is knobs:** he designs his own sounds with them, in the app and the plug-in. Do not treat tuning as back-and-forth between him and Claude; add controls that widen the range.
-- Proposed next (not agreed): second layer with detune, LFO movement (pulse width, pitch, filter), chorus in stereo. Then ring modulator, key pressure.
+
+## Layer 2, movement, chorus and the plug-in panel (2026-12-12)
+- **Focus is the Bitwig plug-in for now** (agreed). Godot gets the same sound from the engine, but its panel shows layer 1 only until he asks for the rest.
+- 50 knobs: two layers, detune, 2nd octave, PWM per layer, one LFO to pitch / filter / volume, stereo chorus. The first ready-made sound is what the synth starts with.
+- Plug-in panel: **round knobs, not sliders** (his call), two rows (one per layer) in coloured sections, Volume and Sweep graphs (display only, not draggable), ready-made sounds menu, drag up/down, double-click resets, Shift-drag fine. 1064 x 412. `plugin/panel_layout.h` is plain C++; `panel_mac.mm` draws it (Mac only: Windows and Linux need their own drawing file).
+- `sh plugin/build_mac.sh install` runs both tests; the panel test opens no window and saves a picture to `bin/panel.png`.
+- Sound and panel are **not yet judged by him**. Next candidates: ring modulator, brightness from how hard a key is hit, key pressure (needs MIDI keyboard or VR), draggable graphs.

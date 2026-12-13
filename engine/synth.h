@@ -5,8 +5,9 @@
 
 #include "params.h"
 
-// One synth layer in the spirit of the big 70s polysynths:
+// A two-layer synth in the spirit of the big 70s polysynths. Each note has two layers, each with:
 // saw + square + sine + noise -> high-pass -> low-pass (both resonant) -> volume, with a sweep that moves both filters.
+// Slow oscillators (LFOs) keep the sound moving, and a stereo chorus widens the whole thing.
 namespace synth {
 
 // MIDI note 69 = A4 = 440 Hz. An octave (12 notes) doubles it.
@@ -76,23 +77,35 @@ public:
 		if (!v.active) {
 			v = Voice();
 			v.noise = 0x9e3779b9u * (counter + 1);
-			v.sweep = value[SWEEP_START];
+			for (int l = 0; l < LAYERS; l++) {
+				v.layer[l].sweep = value[l * LAYER_SIZE + SWEEP_START];
+				v.layer[l].phase = random(v) * 0.5f + 0.5f;    // the two layers never start in step
+				v.layer[l].wobble = random(v) * 0.5f + 0.5f;
+			}
 		}
 		v.active = true;
+		v.released = false;
 		v.id = id;
 		v.age = ++counter;
 		v.hz = note_to_hz(note);
 		v.gain = 0.3f + 0.7f * clamp01(velocity);
-		v.stage = ATTACKING;
-		v.sweep_rising = true;
+		for (Layer &layer : v.layer) {
+			layer.stage = ATTACKING;
+			layer.sweep_rising = true;
+		}
 	}
 
 	// An id below 0 lets everything go.
 	void note_off(int id) {
 		for (Voice &v : voices) {
 			if (v.active && (id < 0 || v.id == id)) {
-				v.stage = RELEASING;
-				v.sweep_rising = false;
+				for (Layer &layer : v.layer) {
+					if (layer.stage != DONE) {
+						layer.stage = RELEASING;
+						layer.sweep_rising = false;
+					}
+				}
+				v.released = true;
 			}
 		}
 	}
@@ -100,47 +113,69 @@ public:
 	// A held key changes pitch (octave or mode switched) without starting over.
 	void move_note(int id, int note) {
 		for (Voice &v : voices) {
-			if (v.active && v.id == id && v.stage != RELEASING) {
+			if (v.active && v.id == id && !v.released) {
 				v.hz = note_to_hz(note);
 			}
 		}
 	}
 
-	void reset() { voices = {}; }
+	void reset() {
+		voices = {};
+		delay = {};
+	}
 
-	float next() {
+	// One moment of sound, left and right.
+	void next(float &left, float &right) {
 		if (tick == 0) {
 			update(smoothing);
 		}
 		tick = (tick + 1) % CONTROL_EVERY;
+		advance(lfo_phase, value[LFO_SPEED]);
+		advance(pwm_phase[0], value[PWM_SPEED]);
+		advance(pwm_phase[1], value[PWM_SPEED_2]);
+		lfo = std::sin(lfo_phase * TURN);
 		float sum = 0.0f;
 		for (Voice &v : voices) {
 			if (v.active) {
 				sum += render(v);
 			}
 		}
-		return std::tanh(sum * 0.4f * value[VOLUME]);    // many loud notes round off softly instead of clipping
+		const float dry = std::tanh(sum * 0.4f);    // many loud notes round off softly instead of clipping
+		chorus(dry, left, right);
 	}
 
 private:
 	static constexpr int CONTROL_EVERY = 16;
-	enum Stage { ATTACKING, DECAYING, RELEASING };
+	static constexpr int LAYERS = 2;
+	static constexpr int DELAY = 8192;    // long enough for the chorus up to 192 kHz
+	static constexpr float TURN = 6.2831853f;
+	enum Stage { ATTACKING, DECAYING, RELEASING, DONE };
+
+	struct Layer {
+		bool sweep_rising = false;
+		float phase = 0.0f, wobble = 0.0f, level = 0.0f, sweep = 0.0f;
+		Stage stage = ATTACKING;
+		Filter high, low;
+	};
 
 	struct Voice {
 		bool active = false;
-		bool sweep_rising = false;
+		bool released = false;
 		int id = 0;
 		uint32_t age = 0;
 		uint32_t noise = 1;
-		float hz = 440.0f, gain = 1.0f, phase = 0.0f, level = 0.0f, sweep = 0.0f;
-		Stage stage = ATTACKING;
-		Filter high, low;
+		float hz = 440.0f, gain = 1.0f;
+		Layer layer[LAYERS];
 	};
 
 	std::array<Voice, VOICES> voices{};
 	float target[PARAM_COUNT], position[PARAM_COUNT], value[PARAM_COUNT];
 	float sample_rate = 44100.0f, smoothing = 0.1f;
-	float decay_step = 0, release_step = 0, settle_step = 0, fall_step = 0;
+	float decay_step[LAYERS] = {}, release_step[LAYERS] = {}, settle_step[LAYERS] = {}, fall_step[LAYERS] = {};
+	float lfo_phase = 0, lfo = 0, chorus_phase = 0;
+	float pwm_phase[LAYERS] = {};
+	std::array<float, DELAY> delay{};
+	int delay_at = 0;
 	uint32_t counter = 0;
 	int tick = 0;
 
@@ -152,10 +187,13 @@ private:
 		}
 		smoothing = 1.0f - std::exp(-CONTROL_EVERY / (0.008f * sample_rate));
 		auto step = [&](float seconds) { return 1.0f - std::exp(-4.6f / (seconds * sample_rate)); };
-		decay_step = step(value[DECAY]);
-		release_step = step(value[RELEASE]);
-		settle_step = step(value[SWEEP_DECAY]);
-		fall_step = step(value[SWEEP_RELEASE]);
+		for (int l = 0; l < LAYERS; l++) {
+			const int at = l * LAYER_SIZE;
+			decay_step[l] = step(value[at + DECAY]);
+			release_step[l] = step(value[at + RELEASE]);
+			settle_step[l] = step(value[at + SWEEP_DECAY]);
+			fall_step[l] = step(value[at + SWEEP_RELEASE]);
+		}
 	}
 
 	Voice &pick(int id) {
@@ -176,57 +214,107 @@ private:
 		return *oldest;
 	}
 
+	void advance(float &phase, float hz) const {
+		phase += hz / sample_rate;
+		phase -= std::floor(phase);
+	}
+
+	// A random number from -1 to 1.
+	static float random(Voice &v) {
+		v.noise ^= v.noise << 13;
+		v.noise ^= v.noise >> 17;
+		v.noise ^= v.noise << 5;
+		return v.noise / 2147483648.0f - 1.0f;
+	}
+
 	float render(Voice &v) {
-		// Volume.
-		if (v.stage == ATTACKING) {
-			v.level += 1.0f / (value[ATTACK] * sample_rate);
-			if (v.level >= 1.0f) {
-				v.level = 1.0f;
-				v.stage = DECAYING;
+		float sum = 0.0f;
+		bool alive = false;
+		const float vibrato = std::exp2(lfo * value[LFO_PITCH] / 1200.0f);
+		const float second = std::exp2(value[OCTAVE_2] + value[DETUNE] / 1200.0f);
+		for (int l = 0; l < LAYERS; l++) {
+			if (v.layer[l].stage != DONE) {
+				sum += render_layer(v, l, v.hz * vibrato * (l == 0 ? 1.0f : second));
+				alive = alive || v.layer[l].stage != DONE;
 			}
-		} else if (v.stage == DECAYING) {
-			v.level += (value[SUSTAIN] - v.level) * decay_step;
+		}
+		v.active = alive;
+		return sum * v.gain * (1.0f - value[LFO_VOLUME] * (0.5f + 0.5f * lfo));
+	}
+
+	float render_layer(Voice &v, int l, float hz) {
+		Layer &layer = v.layer[l];
+		const float *knob = value + l * LAYER_SIZE;    // this layer's controls
+		// Volume.
+		if (layer.stage == ATTACKING) {
+			layer.level += 1.0f / (knob[ATTACK] * sample_rate);
+			if (layer.level >= 1.0f) {
+				layer.level = 1.0f;
+				layer.stage = DECAYING;
+			}
+		} else if (layer.stage == DECAYING) {
+			layer.level += (knob[SUSTAIN] - layer.level) * decay_step[l];
 		} else {
-			v.level -= v.level * release_step;
-			if (v.level < 0.0005f) {
-				v.active = false;
+			layer.level -= layer.level * release_step[l];
+			if (layer.level < 0.0005f) {
+				layer.stage = DONE;
 				return 0.0f;
 			}
 		}
 		// Sweep, in octaves away from the cut-off knobs: start -> peak -> the knobs' own position, and back to start on release.
-		if (v.sweep_rising) {
-			v.sweep += (value[SWEEP_PEAK] - value[SWEEP_START] + 0.001f) / (value[SWEEP_ATTACK] * sample_rate);
-			if (v.sweep >= value[SWEEP_PEAK]) {
-				v.sweep = value[SWEEP_PEAK];
-				v.sweep_rising = false;
+		if (layer.sweep_rising) {
+			layer.sweep += (knob[SWEEP_PEAK] - knob[SWEEP_START] + 0.001f) / (knob[SWEEP_ATTACK] * sample_rate);
+			if (layer.sweep >= knob[SWEEP_PEAK]) {
+				layer.sweep = knob[SWEEP_PEAK];
+				layer.sweep_rising = false;
 			}
-		} else if (v.stage == RELEASING) {
-			v.sweep += (value[SWEEP_START] - v.sweep) * fall_step;
+		} else if (layer.stage == RELEASING) {
+			layer.sweep += (knob[SWEEP_START] - layer.sweep) * fall_step[l];
 		} else {
-			v.sweep -= v.sweep * settle_step;
+			layer.sweep -= layer.sweep * settle_step[l];
 		}
 		// Sources.
-		const float step = std::fmin(v.hz / sample_rate, 0.45f);
-		v.phase += step;
-		v.phase -= std::floor(v.phase);
-		const float width = value[PULSE_WIDTH];
-		float falling = v.phase - width;
+		const float step = std::fmin(hz / sample_rate, 0.45f);
+		layer.phase += step;
+		layer.phase -= std::floor(layer.phase);
+		float width = knob[PULSE_WIDTH];
+		const float depth = value[l == 0 ? PWM_DEPTH : PWM_DEPTH_2];
+		if (depth > 0.0f) {
+			width += depth * 0.4f * std::sin((pwm_phase[l] + layer.wobble) * TURN);
+			width = std::fmax(0.05f, std::fmin(width, 0.95f));
+		}
+		float falling = layer.phase - width;
 		falling -= std::floor(falling);
-		const float saw = 2.0f * v.phase - 1.0f - blep(v.phase, step);
-		const float square = (v.phase < width ? 1.0f : -1.0f) + blep(v.phase, step) - blep(falling, step);
-		const float sine = std::sin(v.phase * 6.2831853f);
-		v.noise ^= v.noise << 13;
-		v.noise ^= v.noise >> 17;
-		v.noise ^= v.noise << 5;
-		const float noise = v.noise / 2147483648.0f - 1.0f;
-		const float source = saw * value[SAW] + square * value[SQUARE] + sine * value[SINE] + noise * value[NOISE];
+		const float saw = 2.0f * layer.phase - 1.0f - blep(layer.phase, step);
+		const float square = (layer.phase < width ? 1.0f : -1.0f) + blep(layer.phase, step) - blep(falling, step);
+		const float sine = std::sin(layer.phase * TURN);
+		const float noise = random(v);
+		const float source = saw * knob[SAW] + square * knob[SQUARE] + sine * knob[SINE] + noise * knob[NOISE];
 		// Filters.
-		const float multiply = std::exp2(v.sweep);
-		auto g = [&](float hz) { return std::tan(3.14159265f * std::fmax(10.0f, std::fmin(hz * multiply, 0.45f * sample_rate)) / sample_rate); };
+		const float multiply = std::exp2(layer.sweep + lfo * value[LFO_FILTER]);
+		auto g = [&](float cut) { return std::tan(3.14159265f * std::fmax(10.0f, std::fmin(cut * multiply, 0.45f * sample_rate)) / sample_rate); };
 		float low, high, unused;
-		v.high.step(source, g(value[HP_CUTOFF]), 2.0f - 1.9f * value[HP_RESONANCE], unused, high);
-		v.low.step(high, g(value[LP_CUTOFF]), 2.0f - 1.9f * value[LP_RESONANCE], low, unused);
-		return low * v.level * v.gain;
+		layer.high.step(source, g(knob[HP_CUTOFF]), 2.0f - 1.9f * knob[HP_RESONANCE], unused, high);
+		layer.low.step(high, g(knob[LP_CUTOFF]), 2.0f - 1.9f * knob[LP_RESONANCE], low, unused);
+		return low * layer.level * knob[VOLUME];
+	}
+
+	// A copy of the sound, a few milliseconds late, with the delay swaying differently left and right.
+	void chorus(float dry, float &left, float &right) {
+		delay[delay_at] = dry;
+		advance(chorus_phase, value[CHORUS_SPEED]);
+		const float mix = value[CHORUS] * 0.5f;
+		auto late = [&](float offset) {
+			const float samples = (0.012f + 0.005f * std::sin((chorus_phase + offset) * TURN)) * sample_rate;
+			float at = delay_at - std::fmin(samples, DELAY - 2.0f);
+			at += at < 0 ? DELAY : 0;
+			const int before = static_cast<int>(at);
+			const float part = at - before;
+			return delay[before % DELAY] * (1.0f - part) + delay[(before + 1) % DELAY] * part;
+		};
+		left = dry * (1.0f - mix) + late(0.0f) * mix;
+		right = dry * (1.0f - mix) + late(0.5f) * mix;
+		delay_at = (delay_at + 1) % DELAY;
 	}
 };
 
