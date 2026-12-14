@@ -436,16 +436,16 @@ public:
 private:
 	// The plain room, the cloud, or on the way from one to the other both at once, faded between.
 	void reverberate(float &left, float &right) {
-		const float mix = value[REVERB], part = value[REVERB_CLOUD];
+		const float mix = value[REVERB], part = value[REVERB_CLOUD], width = value[REVERB_WIDTH];
 		if (part >= 1.0f - SILENT) {
-			reverb.next(left, right, 0.0f, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
-			cloud.next(left, right, mix, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+			reverb.next(left, right, 0.0f, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP], width);
+			cloud.next(left, right, mix, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP], width);
 			return;
 		}
 		float other[2] = { left, right };
-		reverb.next(left, right, mix, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+		reverb.next(left, right, mix, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP], width);
 		const bool clouded = part > SILENT;
-		cloud.next(other[0], other[1], clouded ? mix : 0.0f, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+		cloud.next(other[0], other[1], clouded ? mix : 0.0f, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP], width);
 		if (clouded) {
 			left += (other[0] - left) * part;
 			right += (other[1] - right) * part;

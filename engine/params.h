@@ -64,6 +64,8 @@ enum Id {
 	ARP_MODE, ARP_RATE, ARP_OCTAVES, ARP_GATE,
 	// Fades the reverb from its plain room into the cloud: a shimmer into a larger room where every echo drifts.
 	REVERB_CLOUD,
+	// How far apart the reverb's left and right are, in either kind.
+	REVERB_WIDTH,
 	PARAM_COUNT
 };
 inline constexpr int LAYER_SIZE = SAW_2 - SAW;
@@ -217,6 +219,7 @@ inline const Param PARAMS[PARAM_COUNT] = {
 	{ "Arp Octaves", "Arpeggiator", 1, 4, LINEAR, ARP_RANGE },
 	{ "Arp Gate", "Arpeggiator", 0.05f, 1, LINEAR, PERCENT },
 	{ "Reverb Cloud", "Reverb", 0, 1, LINEAR, PERCENT },
+	{ "Reverb Width", "Reverb", 0, 1, LINEAR, PERCENT },
 };
 
 // A control that is one of two things, shown as a switch.

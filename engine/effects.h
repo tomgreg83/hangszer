@@ -142,7 +142,7 @@ struct Reverb {
 		clean = true;
 	}
 
-	void next(float &l, float &r, float amount, float seconds, float tone, float before) {
+	void next(float &l, float &r, float amount, float seconds, float tone, float before, float width) {
 		if (amount < SILENT) {
 			if (!clean) {
 				clear();
@@ -189,11 +189,11 @@ struct Reverb {
 		for (int i = 0; i < LINES; i++) {
 			line[i].write(mixed[i] * 0.35355339f + in[i % 2] * 0.5f);
 		}
-		// Left and right hear all eight, added with patterns that share nothing, and their difference is then
-		// turned up a little: that is what makes the room wider than the sound that went in.
+		// Left and right hear all eight, added with patterns that share nothing. How much of their difference is kept
+		// is the width: none is mono, and most of it makes the room wider than the sound that went in.
 		const float a = 0.42f * (out[0] - out[1] + out[2] - out[3] + out[4] - out[5] + out[6] - out[7]);
 		const float b = 0.42f * (out[0] + out[1] - out[2] - out[3] + out[4] + out[5] - out[6] - out[7]);
-		const float middle = 0.5f * (a + b), side = 0.9f * (a - b);
+		const float middle = 0.5f * (a + b), side = 1.5f * width * (a - b);
 		const float wet_l = middle + side, wet_r = middle - side;
 		l = l * (1.0f - 0.3f * amount) + wet_l * amount;
 		r = r * (1.0f - 0.3f * amount) + wet_r * amount;
@@ -202,15 +202,14 @@ struct Reverb {
 
 
 // The reverb's other kind. Three late copies that sway slowly and shimmer quickly turn each tone into a small cloud of
-// pitches; then a large room of sixteen echoes, every one drifting at its own speed. Narrower than the plain room.
+// pitches; then a large room of sixteen echoes, every one drifting at its own speed.
 struct Cloud {
 	static constexpr int LINES = 16, VOICES = 3, STEP = 32;    // the movement is worked out every STEP samples
-	static constexpr float WIDTH = 0.15f;    // left to right
 	Line late[2], gap[2], smear[2][4], line[LINES];
 	float rate = 44100.0f, length[LINES] = {}, keep[LINES] = {}, dull[LINES] = {}, thin[LINES] = {}, soft[2] = {}, blur[2][4] = {};
 	float at[2][VOICES] = {}, at_step[2][VOICES] = {}, drift[LINES] = {}, drift_step[LINES] = {};
 	float slow = 0.0f, quick = 0.0f, turning[LINES] = {};
-	float kept_for = -1.0f;
+	float kept_for = -1.0f, spread = 0.15f;
 	int tick = 0;
 	bool clean = true;
 
@@ -255,7 +254,7 @@ struct Cloud {
 		clean = true;
 	}
 
-	void next(float &l, float &r, float amount, float seconds, float tone, float before) {
+	void next(float &l, float &r, float amount, float seconds, float tone, float before, float width) {
 		if (amount < SILENT) {
 			if (!clean) {
 				clear();
@@ -263,6 +262,7 @@ struct Cloud {
 			return;
 		}
 		clean = false;
+		spread = 1.5f * width;
 		if (seconds != kept_for) {
 			kept_for = seconds;
 			for (int i = 0; i < LINES; i++) {
@@ -323,7 +323,7 @@ struct Cloud {
 			a += out[i] * ((i & 2) ? -1.0f : 1.0f);
 			b += out[i] * ((i & 4) ? -1.0f : 1.0f);
 		}
-		const float middle = 0.15f * (a + b), side_part = 0.15f * (a - b) * WIDTH;
+		const float middle = 0.15f * (a + b), side_part = 0.15f * (a - b) * spread;
 		const float wet[2] = { middle + side_part, middle - side_part };
 		const float softening = smoothing_for(3500.0f, rate);
 		float heard[2];
@@ -346,7 +346,7 @@ private:
 		quick -= std::floor(quick);
 		for (int side = 0; side < 2; side++) {
 			for (int v = 0; v < VOICES; v++) {
-				const float turn = v / 3.0f + side * 0.17f * WIDTH;
+				const float turn = v / 3.0f + side * 0.17f * spread;
 				const float ms = 11.0f + 1.7f * v + 1.8f * std::sin(6.2831853f * (slow + turn)) + 0.3f * std::sin(6.2831853f * (quick + turn));
 				const float to = ms * 0.001f * rate;
 				at_step[side][v] = at_once ? 0.0f : (to - at[side][v]) / STEP;

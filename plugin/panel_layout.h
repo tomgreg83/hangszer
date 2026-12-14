@@ -74,14 +74,14 @@ inline Layout make_layout() {
 		{ "KEYBOARD CONTROL", MARINE, 4, { { LOW_BRIGHT, "Bril Low", 0, 0 }, { HIGH_BRIGHT, "Bril High", 1, 0 }, { LOW_LOUD, "Lvl Low", 2, 0 }, { HIGH_LOUD, "Lvl High", 3, 0 } } },
 		{ "PORTAMENTO", MARINE, 2, { { GLIDE, "Time", 0, 0 }, { GLIDE_STEPS, "Gliss", 1, 0 } } },
 		{ "ARPEGGIATOR", MARINE, 4, { { ARP_MODE, "Mode", 0, 0 }, { ARP_RATE, "Rate", 1, 0 }, { ARP_OCTAVES, "Octaves", 2, 0 }, { ARP_GATE, "Gate", 3, 0 } } },
-		{ "UNISON", OCHRE, 2, { { UNISON, "Voices", 0, 0 }, { UNISON_DETUNE, "Detune", 1, 0 } } },
+		{ "ANALOG", OCHRE, 5, { { DRIVE, "Drive", 0, 0 }, { BASS, "Bass", 1, 0 }, { WARMTH, "Warmth", 2, 0 }, { DRIFT, "Drift", 3, 0 }, { WAVE_CURVE, "Curve", 4, 0 } } },
 		{ "PEDALS", MARINE, 2, { { SUSTAIN_MODE, "Sustain", 0, 0 }, { PEDAL_WAH, "EXP Wah", 1, 0 } } },
 	};
 	rows[4] = {
 		{ "VOICE VARIATION", OCHRE, 6, { { VARY_PITCH, "Pitch", 0, 0 }, { VARY_WIDTH, "PW", 1, 0 }, { VARY_CUTOFF, "Cutoff", 2, 0 }, { VARY_RESO, "Reso", 3, 0 }, { VARY_TIMES, "EG", 4, 0 }, { VARY_TOUCH, "Touch", 5, 0 } } },
-		{ "ANALOG", OCHRE, 5, { { DRIVE, "Drive", 0, 0 }, { BASS, "Bass", 1, 0 }, { WARMTH, "Warmth", 2, 0 }, { DRIFT, "Drift", 3, 0 }, { WAVE_CURVE, "Curve", 4, 0 } } },
+		{ "UNISON", OCHRE, 2, { { UNISON, "Voices", 0, 0 }, { UNISON_DETUNE, "Detune", 1, 0 } } },
 		{ "DELAY", MINT, 6, { { ECHO, "Mix", 0, 0 }, { ECHO_TIME, "Time", 1, 0 }, { ECHO_REPEATS, "Feedback", 2, 0 }, { ECHO_TONE, "Tone", 3, 0 }, { ECHO_WOBBLE, "Wow", 4, 0 }, { ECHO_SIDES, "Ping-Pong", 5, 0 } } },
-		{ "REVERB", MINT, 5, { { REVERB, "Mix", 0, 0 }, { REVERB_LENGTH, "Decay", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Pre-Dly", 3, 0 }, { REVERB_CLOUD, "Cloud", 4, 0 } } },
+		{ "REVERB", MINT, 6, { { REVERB, "Mix", 0, 0 }, { REVERB_LENGTH, "Decay", 1, 0 }, { REVERB_TONE, "Tone", 2, 0 }, { REVERB_GAP, "Pre-Dly", 3, 0 }, { REVERB_CLOUD, "Cloud", 4, 0 }, { REVERB_WIDTH, "Width", 5, 0 } } },
 	};
 
 	Layout layout;

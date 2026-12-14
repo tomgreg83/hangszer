@@ -5,7 +5,7 @@ Project status and history are in `HANDOFF.md`. If this file and the code disagr
 
 ## 1. The short picture
 
-The engine (`engine/`, plain C++) makes sound and keeps time. You tell it which notes to play and where its 127
+The engine (`engine/`, plain C++) makes sound and keeps time. You tell it which notes to play and where its 128
 knobs stand. It has a clock and an arpeggiator. Modes, chords, patterns and data belong to the app: the engine
 answers "when and how it sounds", the app "what is played".
 
@@ -18,7 +18,7 @@ then all notes together:
 
 ## 2. The elements
 
-- **Voices.** 16 notes can sound at once. A 17th takes over the oldest. Unison gives one key up to 4 voices.
+- **Voices.** 16 notes can sound at once. A 17th takes over the oldest. Unison gives one key up to 8 voices.
 - **Two layers.** Every note is two complete sounds on top of each other, each with its own sources, filters and
   envelopes. Layer 2 can be detuned, and either layer moved by octaves or a fifth.
 - **VCO.** Saw and triangle, square (its width is "PW", which PWM moves on its own), noise, and a
@@ -26,7 +26,7 @@ then all notes together:
 - **VCF.** The HPF (high-pass) removes the lows, then the LPF (low-pass) removes the highs. "RES H" and "RES L" make
   them whistle at their edge. "I VCF Slope" makes both steeper.
 - **VCF EG.** Moves both filters through each note: from IL (below) up to AL (above), then back to where the
-  cut-off knobs stand. On release it falls back to Start. This is the "opening up" of a brass note.
+  cut-off knobs stand. On release it falls back to IL. This is the "opening up" of a brass note.
 - **Volume shape.** Attack (fade in), decay down to the sustain level while held, release after letting go.
 - **LFO.** One slow wave that wobbles pitch (vibrato), filters (wah) and volume. Shared by all notes, or one each.
 - **Touch.** A harder hit (velocity) makes a note brighter and louder, and can bend into its pitch. A hit of 0.75
@@ -44,8 +44,8 @@ then all notes together:
 - **Ring modulator.** Multiplies everything by a sine: metallic, bell-like, alien. Its speed can climb and fall.
 - **Portamento.** A new note slides in from the one before.
 - **Chorus, tremolo, delay, reverb.** Most of the width. The chorus is two late copies whose delay sways in opposite
-  directions left and right, with the bass kept in the middle; the delay can ping-pong; the reverb is wider than what
-  goes in.
+  directions left and right, with the bass kept in the middle; the delay can ping-pong. The reverb has two kinds, a
+  plain room and a "Cloud", faded between by "Reverb Cloud", and "Reverb Width" sets how far apart its sides are.
 
 ## 3. Using it from Godot
 
@@ -68,7 +68,7 @@ then send notes. It is silent until a note arrives.
 | `note_on_beat(id, midi_note, velocity, grid, length = 0)` | Starts the note on the next beat line, lines being `grid` beats apart (1 = quarter note, 4 = a bar of 4/4). It lasts `length` beats, or with 0 until `note_off`. |
 | `set_param(index, position)` | Turns a knob. `position` is always 0..1, whatever the knob measures. |
 | `get_param(index)` | Where a knob stands, 0..1. |
-| `get_param_count()` | 127. |
+| `get_param_count()` | 128. |
 | `get_param_info(index)` | `{ "name": ..., "section": ... }`. |
 | `get_param_text(index, position)` | That position in words, such as "700 Hz" or "1.2 s". |
 | `get_preset_names()` | The ready-made sounds. |
@@ -137,7 +137,7 @@ sets its own "Pitch Bend Range", so set that knob after `load_preset`. Both can 
 
 **Pressure** only does something if a "After ..." knob is above zero.
 
-**A sound designed by ear** can be kept: the demo app's Save button writes all 127 knobs to `user://my_synth.json`,
+**A sound designed by ear** can be kept: the demo app's Save button writes all 128 knobs to `user://my_synth.json`,
 one `"Section / Name": position` entry each, which an app can read and apply with `set_param`, plus a `"preset"`
 entry with the name it started from. The demo's sliders
 only cover the VCO, VCF, VCF EG and VCA of layer 1. It names them by section and name, so a sound saved before the
@@ -156,7 +156,7 @@ sweep starts from, and "Portamento".
 
 - **One `SynthStream` is one sound.** Its knobs apply to all its notes. For a pad and a lead at the same time, make
   two, each with its own player. Never give one stream to two players.
-- **CPU:** 16 held notes take about 8% of one Mac core, about 10% with every feature on. Each extra synth adds its own.
+- **CPU:** 16 held notes take about 8% of one Mac core, about 10% with every feature on (the Cloud reverb adds about half a percent). Each extra synth adds its own.
 - **Loudness:** keep "Volume" at 0 dB or below (position 0.889 or lower); above that the output can clip.
 - **In a headset**, high resonance and a loud ring modulator can be piercing. Limit the range an app may reach.
 - **Timing:** notes and knobs take effect at the start of the next block of sound (roughly a hundredth of a second),
@@ -331,6 +331,8 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 | Reverb Decay | 109 | 0.3 to 30 s, multiplying | How long it rings |
 | Reverb Tone | 110 | 0 to 1 | Dark to bright room |
 | Reverb Pre-Delay | 111 | 0 to 0.2 s | Silence before the room answers |
+| Reverb Cloud | 126 | 0 to 1 | From the plain reverb (0) to the cloud reverb (1) |
+| Reverb Width | 127 | 0 to 1 | The reverb's left to right: 0 mono, 0.6 the plain room's usual, 1 wider |
 
 ### Analog
 
@@ -359,7 +361,6 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 | Arp Rate | 123 | 0 to 8, whole steps: 1/1 to 1/32 | Length of a step |
 | Arp Octaves | 124 | 1 to 4, whole steps | How far the pattern climbs |
 | Arp Gate | 125 | 0.05 to 1 | How much of each step the note is held |
-| Reverb Cloud | 126 | 0 to 1 | From the plain reverb (0) to the cloud reverb (1) |
 
 ### Output and pedals
 
@@ -387,8 +388,8 @@ tune with the key: that is the bell. Bright bell sounds a fifth and two octaves 
 two octaves up. Sweep pad is made for low keys held long.
 
 **Reverb Cloud** (0 to 1) fades the reverb from its plain room into a second kind: a shimmer that turns each tone into a
-small cloud of pitches, then a larger room whose echoes all drift, with softer highs and a narrower spread. Mix, Decay,
-Tone and Pre-Delay work on both. Only Temple bell has it up; it is worth trying on any sound that seems thin.
+small cloud of pitches, then a larger room whose echoes all drift, with softer highs. Mix, Decay,
+Tone, Pre-Delay and Width work on both. Temple bell keeps Width narrow (0.1). Only Temple bell has Cloud up; it is worth trying on any sound that seems thin.
 
 ## 10. Pairing data with sound
 

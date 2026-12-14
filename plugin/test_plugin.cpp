@@ -686,6 +686,18 @@ int main(int argc, char **argv) {
 	expect("...fading", loudness(cloudy, 2.5, 3) < 0.7 * loudness(cloudy, 0.5, 1), loudness(cloudy, 2.5, 3) / loudness(cloudy, 0.5, 1));
 	const std::vector<float> between = blip({ { REVERB, 1 }, { REVERB_LENGTH, 4 }, { REVERB_CLOUD, 0.5f } });
 	expect("...and halfway to it is heard too", loudness(between, 1, 1.5) > 0.003 && peak(between) < 1, loudness(between, 1, 1.5));
+	for (const float part : { 0.0f, 1.0f }) {    // the reverb's width, in the plain room and in the cloud
+		auto apart = [&](float width) {
+			std::vector<float> d = blip({ { REVERB, 1 }, { REVERB_LENGTH, 4 }, { REVERB_CLOUD, part }, { REVERB_WIDTH, width } });
+			for (size_t i = 0; i < d.size() && i < last_right.size(); i++) {
+				d[i] -= last_right[i];
+			}
+			return loudness(d, 1, 1.5);
+		};
+		const double none = apart(0), most = apart(1);
+		expect(part ? "cloud: Width all the way down is mono" : "Width all the way down is mono", none < 1e-6, none);
+		expect("...and all the way up is wide", most > 0.0005, most);
+	}
 	s = blip({ { REVERB_CLOUD, 1 } });
 	expect("cloud without Mix is silent", peak(std::vector<float>(s.begin() + RATE / 2, s.end())) == 0);
 	s = blip({});
