@@ -139,8 +139,7 @@ sets its own "Pitch Bend Range", so set that knob after `load_preset`. Both can 
 
 **A sound designed by ear** can be kept: the demo app's Save button writes all 128 knobs to `user://my_synth.json`,
 one `"Section / Name": position` entry each, which an app can read and apply with `set_param`, plus a `"preset"`
-entry with the name it started from. The demo's sliders
-only cover the VCO, VCF, VCF EG and VCA of layer 1. It names them by section and name, so a sound saved before the
+entry with the name it started from. It names knobs by section and name, so a sound saved before the
 CS-80 naming no longer loads.
 
 ## 4. What changes a sounding note
@@ -417,7 +416,8 @@ gently and not one knob wildly; ease jumpy data over seconds in the app.
 ## 11. The ambient drone
 
 `ambient_drone.gd` is a slow background drone built on the engine, for an app that shows the sky at several scales.
-`ambient.tscn` is a screen to try it (`Godot --path . ambient.tscn`); `test_ambient.gd` checks it without speakers.
+The demo app (`demo.tscn`) has it on its **Drone** tab (`drone_panel.gd`), and it plays the panel's one sound: whatever is picked
+and set there, also while it plays. `test_ambient.gd` checks it without speakers.
 
 ```gdscript
 var drone = preload("res://ambient_drone.gd").new()

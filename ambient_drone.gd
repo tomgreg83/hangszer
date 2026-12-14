@@ -412,14 +412,14 @@ func advance(delta: float) -> void:
 	var bus := AudioServer.get_bus_index(BUS)
 	if AudioServer.is_bus_effect_enabled(bus, 0) != phaser:
 		AudioServer.set_bus_effect_enabled(bus, 0, phaser)
-	if not playing:
-		return
-
-	for held in _releases.duplicate():
+	for held in _releases.duplicate():    # stopped or not: a bell rung on its own has to be let go too
 		held[0] -= delta
 		if held[0] <= 0.0:
 			held[2].note_off(held[1])
 			_releases.erase(held)
+	if not playing:
+		return
+
 	_move_slides(delta)
 	_bass_left -= delta
 	if _bass_left <= 0.0:
@@ -559,6 +559,8 @@ func ring_bell(key := 0) -> void:
 		key = choices[_random.randi() % choices.size()]
 	_count_bell += 1
 	var id := BELL_ID + _count_bell % 8
+	if play_out_loud and not bell_player.playing:    # it can be rung before the drone has ever started
+		bell_player.play()
 	bell.note_on(id, key, 0.8)
 	_releases.append([_random.randf_range(1.5, 4.0), id, bell])
 	note_started.emit(key + 24, "bell")

@@ -1,64 +1,217 @@
 extends PanelContainer
-## The synth's controls: one upright slider per knob, grouped and coloured by section, plus ready-made sounds and
-## Save / Load. Set `synth` (a SynthStream) before adding this to the scene. It builds itself from the engine's own
-## list of knobs. For now it shows layer 1 only (the sections in COLORS); ready-made sounds and Save / Load cover
-## every knob.
+## All the synth's controls on one panel: ready-made sounds, Save / Load, and every knob as an upright slider, a page at
+## a time. There is one sound: the knobs show it, the keys play it, and with `drone` set, "Play drone" lets it play by
+## itself. Set `synth` (the SynthStream the keys play) before adding this to the scene. It builds itself from the
+## engine's own list of knobs.
 
-const COLORS := {"I VCO": Color("e8b060"), "I VCF": Color("62c4b6"), "I VCF EG": Color("e07a86"), "I VCA": Color("a898e0")}
-const LAYER_KNOBS := 19    # layer 1 is the first knobs on the list; a slider's place here is also its knob's number
+const Drone := preload("res://ambient_drone.gd")
+## Which sections of knobs each page shows. A section named on none of them lands on the last page.
+const PAGES := {
+	"Layer I": ["I VCO", "I VCF", "I VCF EG", "I VCA"],
+	"Layer II": ["II VCO", "II VCF", "II VCF EG", "II VCA"],
+	"Tone": ["Output", "Master", "Feet", "I Feet", "II Feet", "Unison", "VCO", "Analog"],
+	"Movement": ["I PWM", "II PWM", "Sub Osc", "Tremolo", "Pan"],
+	"Touch": ["I Touch", "II Touch", "Touch", "Portamento", "Foot Pedals"],
+	"Keyboard": ["Keyboard Control", "Voice Variation"],
+	"Effects": ["Chorus", "Delay", "Reverb", "Ring Modulator"],
+}
+const ARP_ROW := "Arpeggiator"         # has its own row above the pages
+const COLORS := [Color("e8b060"), Color("62c4b6"), Color("e07a86"), Color("a898e0")]
+const SHORTER := ["VCO ", "VCF ", "VCA ", "PWM ", "KBD ", "Vary ", "Delay ", "Reverb ", "Chorus ", "Arp ", "Ring ", "Tremolo ", "Auto-Pan "]
 
 var synth: Object
+var drone: Node                         # ambient_drone.gd, or null
+var state: Node                         # the shared MusicState, so the drone and the keys stay in one key
 var save_path := "user://my_synth.json"
+var drone_page: Control
 
-var _sliders: Array[VSlider] = []
+var _sliders := {}                      # knob number -> its slider, for the page on show
 var _presets: OptionButton
 var _readout: Label
+var _strip: HBoxContainer
+var _tabs := {}
+var _sounds: Array = []
+var _arp_modes: Array[Button] = []
+var _arp_rate: OptionButton
+var _arp_octaves: OptionButton
+var _arp_gate: HSlider
+var _drone_button: Button
+var _sections := {}                     # section -> the numbers of its knobs
+var _number := {}                       # knob name -> number
 
 
 func _ready() -> void:
+	for i in synth.get_param_count():
+		var info: Dictionary = synth.get_param_info(i)
+		_number[info.name] = i
+		if not _sections.has(info.section):
+			_sections[info.section] = []
+		_sections[info.section].append(i)
+
 	var box := VBoxContainer.new()
 	add_child(box)
+	var header := _row(box)
+	_label(header, "Sound")
+	_sounds = Array(synth.get_preset_names()) + [Drone.DEEP]
+	_presets = _option(header, _sounds, 0, _on_preset)
+	if drone:
+		_drone_button = _button(header, "Play drone", func(): play_drone(not drone.playing))
+		_drone_button.custom_minimum_size.x = 110
+	_button(header, "Save", save)
+	_button(header, "Load", load_saved)
+	_readout = _label(header, "")
 
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 12)
-	box.add_child(header)
-	var presets_label := Label.new()
-	presets_label.text = "Presets"
-	header.add_child(presets_label)
-	_presets = OptionButton.new()
-	_presets.focus_mode = Control.FOCUS_NONE    # no control may take the keyboard: A S D F ... must keep playing
-	for preset_name in synth.get_preset_names():
-		_presets.add_item(preset_name)
-	_presets.item_selected.connect(_on_preset)
-	header.add_child(_presets)
-	for entry in [["Save", save], ["Load", load_saved]]:
-		var b := Button.new()
-		b.text = entry[0]
-		b.focus_mode = Control.FOCUS_NONE
-		b.pressed.connect(entry[1])
-		header.add_child(b)
-	_readout = Label.new()
-	header.add_child(_readout)
+	_add_arpeggio(_row(box))
 
-	var strip := HBoxContainer.new()
-	strip.add_theme_constant_override("separation", 18)
-	box.add_child(strip)
-	var row: HBoxContainer
-	var section := ""
-	for i in LAYER_KNOBS:
-		var info: Dictionary = synth.get_param_info(i)
-		if info.section != section:
-			section = info.section
-			row = _add_section(strip, section)
-		_sliders.append(_add_slider(row, i, info.name.trim_prefix(section.trim_suffix(" EG") + " "), COLORS[section]))
+	var tabs := _row(box)
+	tabs.add_theme_constant_override("separation", 2)
+	var group := ButtonGroup.new()
+	for page in PAGES.keys() + (["Drone settings"] if drone else []):
+		var tab := _button(tabs, page, show_page.bind(page))
+		tab.toggle_mode = true
+		tab.button_group = group
+		tab.custom_minimum_size.x = 92
+		_tabs[page] = tab
+
+	_strip = _row(box)
+	_strip.custom_minimum_size = Vector2(1090, 172)
+	if drone:
+		drone_page = load("res://drone_panel.gd").new()
+		drone_page.drone = drone
+		drone_page.state = state
+		drone_page.wants_drone.connect(play_drone.bind(true))
+		drone_page.custom_minimum_size = Vector2(1090, 172)
+		box.add_child(drone_page)
+	show_page("Layer I")
+
+
+func show_page(page: String) -> void:
+	_tabs[page].set_pressed_no_signal(true)
+	_strip.visible = page != "Drone settings"
+	if drone:
+		drone_page.visible = page == "Drone settings"
+	if page == "Drone settings":
+		return
+	for column in _strip.get_children():
+		_strip.remove_child(column)
+		column.queue_free()
+	_sliders.clear()
+	var sections: Array = PAGES[page].duplicate()
+	if page == PAGES.keys().back():
+		var placed := []
+		for list in PAGES.values():
+			placed.append_array(list)
+		placed.append(ARP_ROW)
+		sections.append_array(_sections.keys().filter(func(s): return not placed.has(s)))
+	var colour := 0
+	for section in sections:
+		if not _sections.has(section):
+			continue
+		var column := VBoxContainer.new()
+		_strip.add_child(column)
+		_label(column, section).add_theme_color_override("font_color", COLORS[colour % COLORS.size()])
+		var row := _row(column)
+		row.add_theme_constant_override("separation", 2)
+		for i in _sections[section]:
+			_add_slider(row, i, COLORS[colour % COLORS.size()])
+		colour += 1
 	refresh()
 
 
-## Moves the sliders to where the synth's knobs are.
+## Turns a knob of the sound. A drone that is playing hears it too.
+func set_knob(i: int, position: float) -> void:
+	synth.set_param(i, position)
+	if drone and drone.playing and synth.get_param_info(i).section != ARP_ROW:
+		drone.set_knob(synth.get_param_info(i).name, position)
+
+
+func choose_sound(sound: String) -> void:
+	_load_sound(sound)
+	if drone and drone.playing:
+		_give_drone_the_sound()
+
+
+## Lets the sound on the panel play by itself.
+func play_drone(on: bool) -> void:
+	if drone == null or on == drone.playing:
+		return
+	if on:
+		_give_drone_the_sound()
+		drone.start()
+	else:
+		drone.stop()
+	_drone_button.text = "Stop drone" if drone.playing else "Play drone"
+	_readout.text = ""
+
+
+## The arpeggiator, for the keys, numbered as the knob is: 0 off, 1 up, 2 down, 3 up-down, 4 as played, 5 random.
+func set_arpeggio(mode: int) -> void:
+	synth.set_param(_number["Arp Mode"], mode / 5.0)
+	_show_arpeggio()
+
+
+func _add_arpeggio(row: HBoxContainer) -> void:
+	synth.set_param(_number["Arp Octaves"], 1.0 / 3.0)    # two octaves, so that one held key already makes a pattern
+	_label(row, "Arpeggio")
+	var modes := _row(row)
+	modes.add_theme_constant_override("separation", 2)
+	var group := ButtonGroup.new()
+	for mode in 6:
+		var button := _button(modes, synth.get_param_text(_number["Arp Mode"], mode / 5.0), set_arpeggio.bind(mode))
+		button.toggle_mode = true
+		button.button_group = group
+		_arp_modes.append(button)
+	_label(row, "Rate")
+	var rates := range(9).map(func(i): return synth.get_param_text(_number["Arp Rate"], i / 8.0))
+	_arp_rate = _option(row, rates, 0, func(i): synth.set_param(_number["Arp Rate"], i / 8.0))
+	_label(row, "Octaves")
+	_arp_octaves = _option(row, ["1", "2", "3", "4"], 0, func(i): synth.set_param(_number["Arp Octaves"], i / 3.0))
+	_label(row, "Gate")
+	_arp_gate = HSlider.new()
+	_arp_gate.max_value = 1.0
+	_arp_gate.step = 0.01
+	_arp_gate.custom_minimum_size.x = 120
+	_arp_gate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_arp_gate.focus_mode = Control.FOCUS_NONE
+	_arp_gate.value_changed.connect(func(v: float):
+		synth.set_param(_number["Arp Gate"], v)
+		_readout.text = "Gate:  %s" % synth.get_param_text(_number["Arp Gate"], v))
+	row.add_child(_arp_gate)
+
+
+func _show_arpeggio() -> void:
+	var mode := roundi(synth.get_param(_number["Arp Mode"]) * 5.0)
+	for i in _arp_modes.size():
+		_arp_modes[i].set_pressed_no_signal(i == mode)
+	_arp_rate.select(roundi(synth.get_param(_number["Arp Rate"]) * 8.0))
+	_arp_octaves.select(roundi(synth.get_param(_number["Arp Octaves"]) * 3.0))
+	_arp_gate.set_value_no_signal(synth.get_param(_number["Arp Gate"]))
+
+
+func _load_sound(sound: String) -> void:
+	if sound == Drone.DEEP:       # the drone's own sound: not in the engine, so it is put together here
+		synth.load_preset(Drone.DEEP_FROM)
+		for knob in Drone.DEEP_KNOBS:
+			synth.set_param(_number[knob], Drone.DEEP_KNOBS[knob])
+	else:
+		synth.load_preset(sound)
+	_presets.select(_sounds.find(sound))
+	refresh()
+
+
+func _give_drone_the_sound() -> void:
+	for i in synth.get_param_count():
+		var info: Dictionary = synth.get_param_info(i)
+		if info.section != ARP_ROW:    # the drone's held notes must not be broken up
+			drone.set_knob(info.name, synth.get_param(i))
+
+
+## Moves the sliders to where the knobs are.
 func refresh() -> void:
-	for i in _sliders.size():
+	for i in _sliders:
 		_sliders[i].set_value_no_signal(synth.get_param(i))
 		_sliders[i].tooltip_text = synth.get_param_text(i, _sliders[i].value)
+	_show_arpeggio()
 
 
 func save() -> void:
@@ -84,50 +237,75 @@ func load_saved() -> void:
 		var info: Dictionary = synth.get_param_info(i)
 		var value = sound.get(info.section + " / " + info.name)
 		if value is float:    # a knob that did not exist when the sound was saved keeps its setting
-			synth.set_param(i, value)
-	_presets.select(Array(synth.get_preset_names()).find(sound.get("preset")))    # -1: shows none
+			set_knob(i, value)
+	_presets.select(_sounds.find(sound.get("preset")))    # -1: shows none
 	refresh()
 	_readout.text = "Loaded"
 
 
-func _add_section(parent: Control, title: String) -> HBoxContainer:
-	var column := VBoxContainer.new()
-	parent.add_child(column)
-	var label := Label.new()
-	label.text = title
-	label.add_theme_color_override("font_color", COLORS[title])
-	column.add_child(label)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 2)
-	column.add_child(row)
-	return row
-
-
-func _add_slider(parent: Control, index: int, text: String, color: Color) -> VSlider:
+func _add_slider(parent: Control, index: int, color: Color) -> void:
+	var text: String = synth.get_param_info(index).name.trim_prefix("II ").trim_prefix("I ")
+	for start in SHORTER:
+		if text.begins_with(start):
+			text = text.trim_prefix(start)
+			break
 	var column := VBoxContainer.new()
 	parent.add_child(column)
 	var slider := VSlider.new()
 	slider.max_value = 1.0
 	slider.step = 0.001
-	slider.custom_minimum_size = Vector2(50, 110)
+	slider.custom_minimum_size = Vector2(44, 104)
 	slider.focus_mode = Control.FOCUS_NONE
 	slider.modulate = color
 	slider.value_changed.connect(func(v: float):
-		synth.set_param(index, v)
+		set_knob(index, v)
 		var shown: String = synth.get_param_text(index, v)
 		slider.tooltip_text = shown
-		_readout.text = "%s:  %s" % [text, shown])
+		_readout.text = "%s:  %s" % [synth.get_param_info(index).name, shown])
 	column.add_child(slider)
-	var label := Label.new()
-	label.text = text.replace(" ", "\n")
+	var label := _label(column, text.replace(" ", "\n"))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 11)
-	label.custom_minimum_size = Vector2(50, 32)
-	column.add_child(label)
-	return slider
+	label.add_theme_font_size_override("font_size", 10)
+	label.add_theme_constant_override("line_spacing", -2)
+	_sliders[index] = slider
 
 
 func _on_preset(index: int) -> void:
-	synth.load_preset(_presets.get_item_text(index))
-	refresh()
+	choose_sound(_sounds[index])
 	_readout.text = ""
+
+
+# No control may take the keyboard: A S D F ... must keep playing.
+
+func _row(parent: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	parent.add_child(row)
+	return row
+
+
+func _label(parent: Control, text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	parent.add_child(label)
+	return label
+
+
+func _button(parent: Control, text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+
+func _option(parent: Control, items: Array, chosen: int, action: Callable) -> OptionButton:
+	var option := OptionButton.new()
+	option.focus_mode = Control.FOCUS_NONE
+	for item in items:
+		option.add_item(item)
+	option.select(chosen)
+	option.item_selected.connect(action)
+	parent.add_child(option)
+	return option

@@ -60,7 +60,6 @@ const KEYBOARD_TEST_KEYS := [KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KE
 @export var own_sound: bool = true
 
 var _tone: AudioStreamWAV
-var _harmonics: Array = []          # overtone volumes from the last recipe; empty = the original tone
 var _players: Array[AudioStreamPlayer3D] = []
 var _touching: Array[int] = []      # fingers currently on each key
 var _down: Array[bool] = []
@@ -68,7 +67,7 @@ var _tweens: Array = []
 
 
 func _ready() -> void:
-	_tone = make_tone(_harmonics)
+	_tone = make_tone()
 	for child in (keys_parent if keys_parent else self).get_children():
 		if child is Area3D:
 			_add_key(child)
@@ -144,16 +143,6 @@ func _nearest_sample_note(note: int) -> int:
 		if best < 0 or absi(recorded_at - note) < absi(best - note):
 			best = recorded_at
 	return best
-
-
-## Uses a sound recipe (see instrument_recipe.gd): rebuilds the generated tone from its overtone volumes and
-## takes over its attack and release. Only affects the generated tone; recorded `samples` keep their own sound.
-func apply_recipe(recipe) -> void:
-	_harmonics = recipe.harmonics.duplicate()
-	attack_s = recipe.attack_s
-	release_s = recipe.release_s
-	_tone = make_tone(_harmonics)
-	retune()
 
 
 ## One soft tone as a looping sound: the volumes of overtones 1, 2, 3, ... (up to 6). With none given, the
