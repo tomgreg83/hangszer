@@ -11,6 +11,7 @@ const CHORD_SIZES := [1, 3, 4]      # notes per key
 const CAMERA_FOV := 75.0             # degrees, up-down, at the default window shape
 const DEFAULT_ASPECT := 1152.0 / 648.0
 const MIDI_IDS := 1000               # MIDI notes get their own numbers, apart from the on-screen keys'
+const KEY_TOUCH := 0.75              # a computer key or a click has no hit strength: at this a sound is as its knobs say
 
 @onready var state: Node = $MusicState
 @onready var instrument: Node3D = $Instrument
@@ -143,7 +144,7 @@ func _on_note_on(_note: int, key: int) -> void:
 		var notes: Array = instrument.chord_for_key(key, _chord_size)
 		_held[key] = notes.size()
 		for i in notes.size():
-			_synth.note_on(_note_id(key, i), notes[i], 1.0)
+			_synth.note_on(_note_id(key, i), notes[i], KEY_TOUCH)
 
 
 func _on_note_off(_note: int, key: int) -> void:

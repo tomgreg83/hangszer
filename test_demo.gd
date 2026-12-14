@@ -189,6 +189,26 @@ func _init() -> void:
 		expect("...and stops when let go (no stuck note)", silence[0] < 0.001, str(silence[0]))
 		tap.call(KEY_Z)
 
+		# A key has no hit strength, so it plays at the touch the sounds are made for, not at full force.
+		synth.load_preset("Pure sine")
+		for knob in ["I Initial Level", "II Initial Level"]:
+			synth.set_param(panel._number[knob], 1.0)    # loudness now follows the hit exactly
+		key_event(KEY_A, true)
+		heard = await listen()
+		var by_key: float = heard[0]
+		key_event(KEY_A, false)
+		await create_timer(0.4).timeout
+		var full_hit := InputEventMIDI.new()
+		full_hit.message = MIDI_MESSAGE_NOTE_ON
+		full_hit.pitch = 50
+		full_hit.velocity = 127
+		root.push_input(full_hit)
+		heard = await listen()
+		expect("a computer key hits at three quarters of full force", absf(by_key / heard[0] - 0.75) < 0.03, "%.3f" % (by_key / heard[0]))
+		full_hit.message = MIDI_MESSAGE_NOTE_OFF
+		root.push_input(full_hit)
+		await create_timer(0.4).timeout
+
 		# Chords. D dorian, key A: D F A (50 53 57). In ionian the F becomes F# (54).
 		synth.load_preset("Pure sine")
 		tap.call(KEY_1)    # leave lydian
