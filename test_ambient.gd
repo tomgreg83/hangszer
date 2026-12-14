@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends SceneTree
 ## Headless check of ambient_drone.gd: runs each view for a while without speakers, and looks at the notes and the sound.
 ##   perl -e 'alarm 180; exec @ARGV' /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script test_ambient.gd

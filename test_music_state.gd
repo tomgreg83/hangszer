@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends SceneTree
 ## Headless check of music_state.gd and of the instrument following it:
 ##   perl -e 'alarm 60; exec @ARGV' /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script test_music_state.gd

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // The Mac's window for the panel. What is drawn and what the mouse does is in panel_view.h.
 #import <Cocoa/Cocoa.h>
 

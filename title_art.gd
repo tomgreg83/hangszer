@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends RefCounted
 ## The "GT83" outlines of plugin/title_gt83.h, copied by script so the app draws the plug-in's own letters.
 ## Sizes are in capital heights: x from the left edge, y downwards. M: move to, L: line to, C and Q: curves.

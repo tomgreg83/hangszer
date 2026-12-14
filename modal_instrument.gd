@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends Node3D
 ## A keyed instrument that plays in a musical mode (Dorian, Lydian, ...), for a VR or flat Godot 4 project.
 ##

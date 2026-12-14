@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends VBoxContainer
 ## The drone's page on the synth panel: a test bed for the astronomy app, which will one day do what these controls do.
 ## Its sound is the one on the panel; "Play drone" at the top starts and stops it. Set `drone` and `state` before adding.

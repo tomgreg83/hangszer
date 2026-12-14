@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // Checks the panel's drawing and mouse behaviour, the part every system shares, with made-up knobs and mouse moves.
 // No window is opened. It writes what it drew to bin/panel_view.bmp.
 #include <chrono>

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends SceneTree
 ## Headless check of demo.tscn: presses the computer-keyboard keys and the piano's, and measures the pitch of the sound that
 ## actually reaches Godot's audio output (no speakers needed).

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 #pragma once
 
 // What the plug-in and its on-screen panel say to each other. What the panel looks like and does is the same everywhere

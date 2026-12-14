@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // The look of the panel: brushed metal, raised plates and metal knobs, all painted by code.
 // Everything that never moves is painted once into one picture, the "backdrop". Light comes from the top left.
 #pragma once

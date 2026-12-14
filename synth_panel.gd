@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends PanelContainer
 ## All the synth's controls on one panel: ready-made sounds, Save / Load, and every knob as an upright slider, a page at
 ## a time. There is one sound: the knobs show it, the keys play it, and with `drone` set, "Play drone" lets it play by

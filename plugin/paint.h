@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // A small painter that draws into plain memory, so the panel looks the same on every system: smooth shapes, fades,
 // shadows and text. Distances are in the panel's points; the picture has `scale` pixels per point.
 #pragma once

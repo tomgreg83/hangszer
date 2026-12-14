@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // The plug-in side of the engine (CLAP format, which Bitwig loads on Mac, Windows and Linux).
 // It only passes notes and knob moves to the engine and hands the sound back.
 #include <clap/clap.h>

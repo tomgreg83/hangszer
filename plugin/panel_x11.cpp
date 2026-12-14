@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // The Linux (X11) window for the panel. What is drawn and what the mouse does is in panel_view.h.
 // X11 does not call us: the plug-in calls idle() from the host's timer, and the mouse is read there.
 #include <cstdint>

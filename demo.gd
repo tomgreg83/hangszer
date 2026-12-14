@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends Node
 ## Flat-screen demo: two octaves of a piano above the synth's panel.
 ## Play with the lettered computer keys ( A W S E D ... ), the mouse, or a MIDI keyboard.

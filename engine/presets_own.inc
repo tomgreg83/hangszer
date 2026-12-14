@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 	// GT83's own sounds, designed on its knobs. Order of the numbers: the list in params.h.
 	{ "Copper horns", {
 			0.7f, 0, 0.5f, 0, 0, 20, 0, 520, 0.15f, -1.5f, 2.4f, 0.11f, 0.9f, 0.4f, 0.04f, 1, 0.85f, 0.35f, 0.78f,

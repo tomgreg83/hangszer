@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // Headless check of the plug-in's panel: no window is opened. It draws the panel into a picture (bin/panel.png),
 // turns a knob with made-up mouse events and checks that the host is told about it.
 #import <Cocoa/Cocoa.h>

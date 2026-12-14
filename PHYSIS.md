@@ -26,6 +26,8 @@ Paths are from the Godot project folder (`godot/` in the app). `res://` is that 
 | `ambient_drone.gd` + `music_state.gd` | The drone. Keep the two side by side. |
 | `modal_instrument.gd` (optional) | VR keys played by touch (`finger` group). It loads `res://music_state.gd` by that exact path. |
 
+The file headers say AGPL: that binds other people. Tamas owns GT83 and may use it in Physis on any terms; leave the headers in.
+
 Leave behind `demo.*`, `synth_panel.gd` and `drone_panel.gd`: the demo's flat screen, not made for VR.
 
 ## The Windows library

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // The panel as it behaves, on every system: what is drawn over the backdrop, what the mouse does, and the preset menu.
 // A system's own file (panel_mac.mm, panel_win.cpp, panel_x11.cpp) only opens a window, shows the picture made here
 // and passes the mouse on. Mouse places are in the panel's points, y downwards.

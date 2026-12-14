@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 # Turns the two TeX Gyre Heros fonts in plugin/fonts/ (a free twin of Helvetica) into plugin/font_heros.h: the letters as
 # shapes, so the panel can draw text the same way on every computer without loading a font. Run again only if a font
 # changes:

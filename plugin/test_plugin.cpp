@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 // Headless check of the plug-in: loads it the way a DAW does, sends notes and knob moves, and measures the sound.
 #include <clap/clap.h>
 #ifdef _WIN32

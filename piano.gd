@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends Control
 ## Two octaves of a real piano seen from the front, white and black keys. It only draws them and says which one the
 ## mouse takes: demo.gd decides what sounds.

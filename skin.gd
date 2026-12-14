@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends RefCounted
 ## The plug-in's look for the demo: brushed metal, raised plates, turned-metal slider knobs and its three colours.
 ## The recipes are those of plugin/panel_art.h, so keep the two alike.

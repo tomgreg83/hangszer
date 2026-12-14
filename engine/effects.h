@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+// GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 #pragma once
 // Echo and reverb, the last things the sound passes through. Plain C++: no Godot or plug-in code here.
 // Memory is taken when the sample rate is set, never while sound is being made.

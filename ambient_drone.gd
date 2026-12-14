@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
+# GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends Node
 ## A slow background drone for an app: a few low notes taking turns under a quiet, wandering melody, always in key.
 ## Add it as a node, call start(), then set_view() when the app changes what it is looking at. At the galactic centre
