@@ -5,7 +5,7 @@ Project status and history are in `HANDOFF.md`. If this file and the code disagr
 
 ## 1. The short picture
 
-The engine (`engine/`, plain C++) makes sound and keeps time. You tell it which notes to play and where its 126
+The engine (`engine/`, plain C++) makes sound and keeps time. You tell it which notes to play and where its 127
 knobs stand. It has a clock and an arpeggiator. Modes, chords, patterns and data belong to the app: the engine
 answers "when and how it sounds", the app "what is played".
 
@@ -68,7 +68,7 @@ then send notes. It is silent until a note arrives.
 | `note_on_beat(id, midi_note, velocity, grid, length = 0)` | Starts the note on the next beat line, lines being `grid` beats apart (1 = quarter note, 4 = a bar of 4/4). It lasts `length` beats, or with 0 until `note_off`. |
 | `set_param(index, position)` | Turns a knob. `position` is always 0..1, whatever the knob measures. |
 | `get_param(index)` | Where a knob stands, 0..1. |
-| `get_param_count()` | 126. |
+| `get_param_count()` | 127. |
 | `get_param_info(index)` | `{ "name": ..., "section": ... }`. |
 | `get_param_text(index, position)` | That position in words, such as "700 Hz" or "1.2 s". |
 | `get_preset_names()` | The ready-made sounds. |
@@ -137,7 +137,7 @@ sets its own "Pitch Bend Range", so set that knob after `load_preset`. Both can 
 
 **Pressure** only does something if a "After ..." knob is above zero.
 
-**A sound designed by ear** can be kept: the demo app's Save button writes all 126 knobs to `user://my_synth.json`,
+**A sound designed by ear** can be kept: the demo app's Save button writes all 127 knobs to `user://my_synth.json`,
 one `"Section / Name": position` entry each, which an app can read and apply with `set_param`, plus a `"preset"`
 entry with the name it started from. The demo's sliders
 only cover the VCO, VCF, VCF EG and VCA of layer 1. It names them by section and name, so a sound saved before the
@@ -359,6 +359,7 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 | Arp Rate | 123 | 0 to 8, whole steps: 1/1 to 1/32 | Length of a step |
 | Arp Octaves | 124 | 1 to 4, whole steps | How far the pattern climbs |
 | Arp Gate | 125 | 0.05 to 1 | How much of each step the note is held |
+| Reverb Cloud | 126 | 0 to 1 | From the plain reverb (0) to the cloud reverb (1) |
 
 ### Output and pedals
 
@@ -384,6 +385,10 @@ app should rely only on these.
 Bright bell and Temple bell ring every key through the ring modulator at a fixed 205 Hz, so their overtones are not in
 tune with the key: that is the bell. Bright bell sounds a fifth and two octaves above the key; Temple bell at the key and
 two octaves up. Sweep pad is made for low keys held long.
+
+**Reverb Cloud** (0 to 1) fades the reverb from its plain room into a second kind: a shimmer that turns each tone into a
+small cloud of pitches, then a larger room whose echoes all drift, with softer highs and a narrower spread. Mix, Decay,
+Tone and Pre-Delay work on both. Only Temple bell has it up; it is worth trying on any sound that seems thin.
 
 ## 10. Pairing data with sound
 

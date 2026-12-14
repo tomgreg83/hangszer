@@ -57,6 +57,7 @@ public:
 		}
 		echo.set_sample_rate(sample_rate);
 		reverb.set_sample_rate(sample_rate);
+		cloud.set_sample_rate(sample_rate);
 		update(1.0f);
 	}
 
@@ -64,6 +65,7 @@ public:
 		sample_rate = rate;
 		echo.set_sample_rate(rate);
 		reverb.set_sample_rate(rate);
+		cloud.set_sample_rate(rate);
 		update(1.0f);
 	}
 
@@ -351,6 +353,7 @@ public:
 		delay[1] = {};
 		echo.clear();
 		reverb.clear();
+		cloud.clear();
 		sustain = false;
 		shared_pressure = wheel = wheel_to = 0.0f;
 		expression = expression_to = 1.0f;
@@ -415,7 +418,7 @@ public:
 		left *= expression;    // the pedal comes before the effects, so their tails ring on
 		right *= expression;
 		echo.next(left, right, value[ECHO], value[ECHO_TIME], value[ECHO_REPEATS], value[ECHO_TONE], value[ECHO_WOBBLE], value[ECHO_SIDES]);
-		reverb.next(left, right, value[REVERB], value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+		reverberate(left, right);
 		left = std::fabs(left) < 1e-9f ? 0.0f : left;    // the effects' tiny number must not leak out: silence is silence
 		right = std::fabs(right) < 1e-9f ? 0.0f : right;
 		if (value[ECHO] > 0.0f || value[REVERB] > 0.0f) {
@@ -431,6 +434,24 @@ public:
 	}
 
 private:
+	// The plain room, the cloud, or on the way from one to the other both at once, faded between.
+	void reverberate(float &left, float &right) {
+		const float mix = value[REVERB], part = value[REVERB_CLOUD];
+		if (part >= 1.0f - SILENT) {
+			reverb.next(left, right, 0.0f, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+			cloud.next(left, right, mix, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+			return;
+		}
+		float other[2] = { left, right };
+		reverb.next(left, right, mix, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+		const bool clouded = part > SILENT;
+		cloud.next(other[0], other[1], clouded ? mix : 0.0f, value[REVERB_LENGTH], value[REVERB_TONE], value[REVERB_GAP]);
+		if (clouded) {
+			left += (other[0] - left) * part;
+			right += (other[1] - right) * part;
+		}
+	}
+
 	static constexpr int CONTROL_EVERY = 16;
 	static constexpr int LAYERS = 2;
 	static constexpr int DELAY = 8192;    // long enough for the chorus up to 192 kHz
@@ -516,6 +537,7 @@ private:
 	int delay_at = 0;
 	Echo echo;
 	Reverb reverb;
+	Cloud cloud;
 	Clock beats;
 	Arp arp;
 	bool arping = false;

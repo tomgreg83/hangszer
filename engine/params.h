@@ -62,6 +62,8 @@ enum Id {
 	BASS, PAN_SWEEP, PAN_SPEED, PAN_SPREAD, PAN_OWN, PRESS_PAN,
 	// Playing held keys one at a time, in step with the clock. Ready-made sounds leave these alone.
 	ARP_MODE, ARP_RATE, ARP_OCTAVES, ARP_GATE,
+	// Fades the reverb from its plain room into the cloud: a shimmer into a larger room where every echo drifts.
+	REVERB_CLOUD,
 	PARAM_COUNT
 };
 inline constexpr int LAYER_SIZE = SAW_2 - SAW;
@@ -214,6 +216,7 @@ inline const Param PARAMS[PARAM_COUNT] = {
 	{ "Arp Rate", "Arpeggiator", 0, ARP_RATE_COUNT - 1, LINEAR, ARP_RATES },
 	{ "Arp Octaves", "Arpeggiator", 1, 4, LINEAR, ARP_RANGE },
 	{ "Arp Gate", "Arpeggiator", 0.05f, 1, LINEAR, PERCENT },
+	{ "Reverb Cloud", "Reverb", 0, 1, LINEAR, PERCENT },
 };
 
 // A control that is one of two things, shown as a switch.

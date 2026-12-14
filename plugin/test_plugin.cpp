@@ -681,6 +681,13 @@ int main(int argc, char **argv) {
 	expect("...fading", loudness(s, 2.5, 3) < 0.6 * loudness(s, 0.5, 1), loudness(s, 2.5, 3) / loudness(s, 0.5, 1));
 	const std::vector<float> small = blip({ { REVERB, 1 }, { REVERB_LENGTH, 0.3f } });
 	expect("a short reverb is gone much sooner", loudness(small, 1, 1.5) < 0.1 * loudness(s, 1, 1.5), loudness(small, 1, 1.5));
+	const std::vector<float> cloudy = blip({ { REVERB, 1 }, { REVERB_LENGTH, 4 }, { REVERB_CLOUD, 1 } });
+	expect("cloud: the larger room rings on", loudness(cloudy, 1, 1.5) > 0.002, loudness(cloudy, 1, 1.5));
+	expect("...fading", loudness(cloudy, 2.5, 3) < 0.7 * loudness(cloudy, 0.5, 1), loudness(cloudy, 2.5, 3) / loudness(cloudy, 0.5, 1));
+	const std::vector<float> between = blip({ { REVERB, 1 }, { REVERB_LENGTH, 4 }, { REVERB_CLOUD, 0.5f } });
+	expect("...and halfway to it is heard too", loudness(between, 1, 1.5) > 0.003 && peak(between) < 1, loudness(between, 1, 1.5));
+	s = blip({ { REVERB_CLOUD, 1 } });
+	expect("cloud without Mix is silent", peak(std::vector<float>(s.begin() + RATE / 2, s.end())) == 0);
 	s = blip({});
 	expect("with both off there is nothing after the note", peak(std::vector<float>(s.begin() + RATE / 2, s.end())) == 0);
 	// Turned down to nothing while sounding, an effect forgets; turned up again it does not replay the old sound.
@@ -712,8 +719,12 @@ int main(int argc, char **argv) {
 	const double hottest = peak(run(plugin, 8));
 	expect("the most echo and reverb on a loud chord stays under full scale", hottest < 1, hottest);
 	note(CLAP_EVENT_NOTE_OFF, -1);
+	knob(REVERB_CLOUD, 1);
+	const double clouded = peak(run(plugin, 8));
+	expect("...and with the cloud", clouded < 1, clouded);
+	note(CLAP_EVENT_NOTE_OFF, -1);
 	plugin->reset(plugin);
-	expect("reset empties the echo and the reverb", peak(run(plugin, 0.3)) < 1e-9);
+	expect("reset empties the echo, the reverb and the cloud", peak(run(plugin, 0.3)) < 1e-9);
 
 	// Every ready-made sound, as a three note chord: it is heard, and it does not clip.
 	for (int p = 0; p < synth::PRESET_COUNT; p++) {
