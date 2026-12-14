@@ -10,7 +10,8 @@ extends Node
 ##
 ## Both arpeggios are timed by the second synth's beat clock, so they stay exactly in step with each other.
 
-signal note_started(midi_note: int, part: String)    # "bass", "chord", "melody", "arp" or "bell": for visuals
+signal note_started(midi_note: int, part: String)    # "bass", "harmony", "chord", "melody", "arp", "bell", "gong" or a row of the rhythm
+signal stepped(step: int)    # the rhythm has reached this sixteenth of its bar
 signal mode_changed(mode: String)    # the progression has moved to another mode, so anything playing along can follow
 signal note_glided(from_note: int, to_note: int, seconds: float, part: String)    # a held note starts to slide
 
@@ -29,10 +30,83 @@ const DEEP_FROM := "Slow swell"
 const DEEP_KNOBS := {
 	"I VCO Saw": 0.9, "I VCO Square": 0.7, "II VCO Saw": 0.7, "II VCO Square": 0.6, "I VCF HPF": 0.0,
 	"II VCF HPF": 0.0, "I VCF RES H": 0.0, "II VCF RES H": 0.0, "I VCF LPF": 0.6344, "II VCF LPF": 0.5663,
-	"I VCF RES L": 0.72, "II VCF RES L": 0.62, "KBD Follow": 0.25, "I PWM Speed": 0.1348, "I PWM Depth": 0.9,
-	"II PWM Speed": 0.2024, "II PWM Depth": 0.9, "Detune CH II": 0.14, "Unison Voices": 0.1429, "Unison Detune": 0.09,
-	"LFO Speed": 0.136, "LFO VCF": 0.0833, "Chorus": 0.7, "Chorus Depth": 0.55, "Drift": 0.4, "Bass": 0.45,
+	"I VCF RES L": 0.38, "II VCF RES L": 0.32, "KBD Follow": 0.25, "I PWM Speed": 0.1348, "I PWM Depth": 0.6,
+	"II PWM Speed": 0.2024, "II PWM Depth": 0.6, "Detune CH II": 0.14, "Unison Voices": 0.1429, "Unison Detune": 0.09,
+	"LFO Speed": 0.136, "LFO VCF": 0.0833, "Chorus": 0.45, "Chorus Depth": 0.45, "Drift": 0.4, "Bass": 0.45,
 	"Pan I/II": 0.35, "Pan per note": 1.0, "Auto-Pan Depth": 0.5, "Reverb Mix": 0.4,
+}
+## The great gong: a big metal plate with a long, deep boom, ready-made in the engine.
+const GONG := "Great gong"
+## The layers' own sounds start from this ready-made one, all of it silenced (BLANK) before their knobs are turned.
+const LAYER_FROM := "Pure sine"
+const BLANK := { "I VCO Saw": 0.0, "I VCO Square": 0.0, "I VCO Sine": 0.0, "I VCO Noise": 0.0, "I VCO Triangle": 0.0, "II VCA Level": 0.0, "I VCA Level": 1.0, "I VCF HPF": 0.0, "I VCF RES H": 0.0, "I VCF RES L": 0.0, "I VCF IL": 1.0, "I VCF AL": 0.0, "I VCF Attack": 0.0, "I VCF Decay": 0.5, "I VCF Release": 0.5, "I VCA Attack": 0.0, "I VCA Sustain": 0.0, "I Initial Level": 1.0, "I Initial Brilliance": 0.0, "KBD Follow": 0.0, "Chorus": 0.0, "Delay Mix": 0.0, "Reverb Mix": 0.0, "Unison Voices": 0.0, "Auto-Pan Depth": 0.0, "Pan per note": 0.0, "Pan I/II": 0.0, "Drift": 0.1, "Ring Modulation": 0.0, "Tremolo": 0.0, "LFO VCF": 0.0, "LFO VCO": 0.0, "LFO VCA": 0.0, "Brilliance": 0.5, "Resonance": 0.0 }
+const KIT := {
+	"deep": { "I VCO Sine": 1.0, "I VCO Square": 0.5, "I VCO Noise": 0.15, "I VCF LPF": 0.1706, "I VCF RES L": 0.55, "I VCF AL": 0.5, "I VCF Decay": 0.3384, "I VCA Decay": 0.4665, "I VCA Release": 0.4665, "Bass": 0.5 },
+	"drum": { "I VCO Square": 0.8, "I VCO Noise": 0.45, "I VCF LPF": 0.2917, "I VCF RES L": 0.6, "I VCF AL": 0.31, "I VCF Decay": 0.3077, "I VCA Decay": 0.4029, "I VCA Release": 0.4029, "Reverb Mix": 0.25 },
+	"shaker": { "I VCO Noise": 1.0, "I VCF HPF": 0.826, "I VCF LPF": 0.9135, "I VCA Attack": 0.189, "I VCA Decay": 0.2646, "I VCA Release": 0.2646, "Pan per note": 0.5, "Reverb Mix": 0.15 },
+	"pulse": { "I VCO Saw": 0.7, "I VCO Square": 0.4, "I VCF LPF": 0.5927, "I VCF RES L": 0.25, "I VCF AL": 0.3, "I VCF Decay": 0.3621, "I VCA Decay": 0.4286, "I VCA Release": 0.4286, "Delay Mix": 0.3, "Delay Feedback": 0.35, "Delay Ping-Pong": 1.0, "Reverb Mix": 0.25, "Chorus": 0.3 },
+	"rumble": { "I VCO Noise": 0.7, "I VCO Saw": 0.9, "I VCO Sine": 0.5, "I VCF LPF": 0.271, "I VCF RES L": 0.25, "I VCA Attack": 0.7539, "I VCA Sustain": 1.0, "I VCA Release": 0.7117, "Reverb Mix": 0.3 },
+}
+## Clean sounds of the drone's own, for views that bring their own rather than play the panel's: matched by measuring
+## against a recording. Used by a view's "sound" (bass and chords) and as "melody_sound".
+const OWN := {
+	"Soft strings": { "I VCO Saw": 0.8, "II VCA Level": 0.8, "II VCO Saw": 0.5, "II VCO Triangle": 0.6, "I VCF HPF": 0.3201, "II VCF HPF": 0.3201, "I VCF LPF": 0.7347, "II VCF LPF": 0.6805, "II VCF IL": 1, "II VCF AL": 0, "II VCF RES L": 0, "II VCF RES H": 0, "I VCA Attack": 0.6706, "I VCA Decay": 0.6811, "I VCA Sustain": 1, "I VCA Release": 0.7354, "II VCA Attack": 0.7074, "II VCA Decay": 0.6811, "II VCA Sustain": 1, "II VCA Release": 0.7549, "Detune CH II": 0.04, "Chorus": 0.15, "Pan per note": 0.15, "KBD Follow": 0.2667, "Reverb Mix": 0.45, "Reverb Cloud": 1, "Reverb Decay": 0.6505, "LFO Speed": 0.1851, "LFO VCF": 0.0333, "Drift": 0.08 },
+	"Soft lead": { "I VCO Saw": 0.45, "I VCO Sine": 0.8, "I VCF HPF": 0.3778, "I VCF LPF": 0.767, "I VCF RES L": 0.1, "I VCA Attack": 0.3862, "I VCA Decay": 0.6379, "I VCA Sustain": 0.8, "I VCA Release": 0.6267, "LFO Speed": 0.6037, "LFO VCO": 0.0645, "KBD Follow": 0.3333, "Delay Mix": 0.22, "Delay Time": 0.5728, "Delay Feedback": 0.3571, "Delay Ping-Pong": 0.5, "Reverb Mix": 0.4, "Reverb Cloud": 1, "Reverb Decay": 0.6109, "Drift": 0.08 },
+	"Deep strings": { "I VCO Saw": 0.8, "II VCA Level": 0.75, "II VCO Saw": 0.5, "II VCO Triangle": 0.6, "Feet II": 0.6667, "I VCF HPF": 0.0607, "II VCF HPF": 0.225, "I VCF LPF": 0.5801, "II VCF LPF": 0.5801, "II VCF IL": 1, "II VCF AL": 0, "II VCF RES L": 0, "II VCF RES H": 0, "I VCA Attack": 0.6909, "I VCA Decay": 0.6811, "I VCA Sustain": 1, "I VCA Release": 0.7549, "II VCA Attack": 0.7214, "II VCA Decay": 0.6811, "II VCA Sustain": 1, "II VCA Release": 0.7713, "Detune CH II": 0.04, "Chorus": 0.12, "Pan per note": 0.15, "KBD Follow": 0.2, "Reverb Mix": 0.45, "Reverb Cloud": 1, "Reverb Decay": 0.684, "LFO Speed": 0.2244, "LFO VCF": 0.0583, "Drift": 0.08, "Bass": 0.5 },
+	"Far lead": { "I VCO Saw": 0.25, "I VCO Sine": 0.9, "I VCF HPF": 0.3778, "I VCF LPF": 0.625, "I VCA Attack": 0.5649, "I VCA Decay": 0.7117, "I VCA Sustain": 0.85, "I VCA Release": 0.6975, "LFO Speed": 0.5904, "LFO VCO": 0.0577, "KBD Follow": 0.2667, "Delay Mix": 0.3, "Delay Time": 0.6394, "Delay Feedback": 0.4592, "Delay Ping-Pong": 0.5, "Reverb Mix": 0.5, "Reverb Cloud": 1, "Reverb Decay": 0.713, "Drift": 0.08 },
+}
+## The synths, by the names set_knob() takes. Only "drone" and "arp" existed once; the rest are the added layers.
+const PARTS := ["drone", "arp", "pad", "melody", "deep", "drum", "shaker", "pulse", "rumble", "gong"]
+## The rows of the rhythm, each a string of sixteen steps a bar: "x" strikes.
+const ROWS := ["deep", "drum", "shaker", "pulse"]
+## How the notes of a melody phrase may fill one bar, by the beats in it.
+const BARS := { 3: [[2.0, 1.0], [3.0], [1.0, 1.0, 1.0], [1.5, 0.5, 1.0]], 4: [[2.0, 2.0], [4.0], [1.0, 1.0, 2.0], [3.0, 1.0]] }
+const PATTERNS := {
+	"Slow pulse": { "deep": "x.......x.....x.", "drum": "......x.....x...", "shaker": "..x...x...x...x.", "pulse": "x..x..x...x..x.." },
+	"Heartbeat": { "deep": "x..x............", "drum": "........x..x....", "shaker": "................", "pulse": "................" },
+	"Night drive": { "deep": "x.....x.x.....x.", "drum": "....x.......x...", "shaker": "x.x.x.x.x.x.x.x.", "pulse": "x.xx..x.x.xx..x." },
+	"Nothing": { "deep": "................", "drum": "................", "shaker": "................", "pulse": "................" },
+}
+## What each place adds to the drone, all of it changeable with set_setting() and kept by save_settings().
+const SETUP := {
+	"home": 0,                   # its own key, as a MIDI home note; 0 takes the drone's
+	"music": "",                 # "wandering" or "progression" of its own; "" takes the drone's
+	"harmony": 0.6,              # how often the bass is two or three notes instead of one (wandering)
+	"pedal": false,              # the bass stays on the home note
+	"melody_sound": "Night strings",    # "" plays the melody in the drone's own sound
+	"melody_db": -11.0,
+	"sound": "",                 # bass and chords: "" plays the panel's sound, or one of OWN or a ready-made one
+	"pad_db": -9.0,
+	"stretch": 1.0,              # how many times longer than usual the melody's notes are
+	"raise": 0,                  # octaves the progression's chords are lifted
+	"bass_raise": 0,             # ...and its bass
+	"sweep_depth": 1.0,
+	"sweep_speed": 1.0,
+	"rumble": false,
+	"rumble_db": -10.0,
+	"gong": false,
+	"gong_bars": 8,              # bars between strikes
+	"gong_db": -5.0,
+	"rhythm": false,
+	"rhythm_db": -9.0,
+	"tempo": 76.0,
+	"bar": 4,                    # beats in a bar: 4, or 3 for a waltz, which uses the first twelve steps
+	"after": 16.0,               # seconds before the rhythm comes in
+	"echo": 0.3,                 # of the pulse notes, three sixteenths apart
+	"deep": "x.......x.....x.",
+	"drum": "......x.....x...",
+	"shaker": "..x...x...x...x.",
+	"pulse": "x..x..x...x..x..",
+}
+const PLACES := {
+	"solar": { "melody_sound": "Glass harp" },
+	"interstellar": {},
+	"galaxy": { "melody_sound": "Dust choir", "rumble": true },
+	"center": { "rhythm": true, "rumble": true, "pedal": true, "gong": true, "pulse": "................" },
+	"blue": { "home": 37, "music": "progression", "bar": 3, "sound": "Soft strings", "raise": 1, "bass_raise": 1, "melody_sound": "Soft lead", "melody_db": 1.0 },
+	"time": { "home": 33, "music": "progression", "pedal": true, "rhythm": true, "after": 32.0, "echo": 0.4, "rhythm_db": -4.0,
+			"sound": "Deep strings", "melody_sound": "Far lead", "melody_db": -7.0, "stretch": 3.0,
+			"shaker": "................", "pulse": "x.xx.x.xx.x.x.x.", "raise": 1 },
 }
 ## What set_music() takes.
 const MUSIC := ["wandering", "progression"]
@@ -42,6 +116,9 @@ const QUALITIES := { "": [0, 4, 7], "m": [0, 3, 7], "dim": [0, 3, 6], "aug": [0,
 const NOTE_NAMES := ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 ## The shapes a knob can move in.
 const WAVES := ["sine", "triangle", "rise", "fall", "square", "random"]
+## The settings that belong to the whole drone rather than to one view, saved with the rest.
+const SAVED := ["music", "own_home", "pace", "arp_bpm", "drone_sound", "arp_sound", "drone_db", "arp_db", "bell_db",
+		"melody", "bells", "gliding", "glide_length", "phaser", "phaser_speed", "phaser_strength"]
 
 ## One per thing the app can be looking at. `bass` and `melody` are steps of the mode (0 = home), `bright` is in
 ## octaves of the Brilliance knob, `room` is added to Reverb Mix, `arp` is how loud the arpeggios are (0 to 1). `phase`
@@ -55,29 +132,42 @@ const VIEWS := {
 			"tempo": 54.0, "chord_beats": 8, "chords": { "dorian": ["Dm", "G", "C"],
 					"mixolydian": ["D", "C", "G", "Am"], "ionian": ["D", "G", "A", "Bm"] },
 			"melody_from": 14, "melody_to": 23, "bright": 0.0, "room": 0.0, "arp": 0.0,
-			"phase": 0.08, "glide": 0.4, "glide_seconds": 1.8, "bells": 75.0,
+			"phase": 0.08, "glide": 0.2, "glide_seconds": 0.25, "bells": 75.0,
 			"waves": [["drone", "I VCF LPF", "sine", 0.13, 14.0], ["drone", "II VCF LPF", "sine", 0.15, 23.0],
 					["drone", "II VCA Level", "sine", 0.25, 19.0], ["drone", "I VCF RES L", "sine", 0.08, 31.0]] },
 	"interstellar": { "title": "Interstellar", "mode": "lydian", "bass": [0, 1, -3], "bass_seconds": 30.0, "gap": 10.0,
 			"tempo": 50.0, "chord_beats": 8, "chords": { "lydian": ["D", "E", "C#m"], "ionian": ["D", "G", "A", "Bm"] },
 			"melody_from": 16, "melody_to": 27, "bright": 0.35, "room": 0.12, "arp": 0.0,
-			"phase": 0.05, "glide": 0.65, "glide_seconds": 2.6, "bells": 55.0,
+			"phase": 0.05, "glide": 0.3, "glide_seconds": 0.35, "bells": 55.0,
 			"waves": [["drone", "I VCF LPF", "sine", 0.13, 26.0], ["drone", "II VCF LPF", "triangle", 0.14, 41.0],
 					["drone", "II VCA Level", "sine", 0.25, 33.0], ["drone", "II PWM Depth", "sine", 0.1, 19.0]] },
 	"galaxy": { "title": "Galaxy and beyond", "mode": "aeolian", "bass": [0, -2, -4], "bass_seconds": 34.0, "gap": 13.0,
 			"tempo": 46.0, "chord_beats": 8, "chords": { "aeolian": ["Dm", "Bb", "Gm", "Am"], "dorian": ["Dm", "G", "C"] },
 			"melody_from": 11, "melody_to": 21, "bright": -0.4, "room": 0.2, "arp": 0.0,
-			"phase": 0.035, "glide": 0.85, "glide_seconds": 4.0, "bells": 95.0,
+			"phase": 0.035, "glide": 0.4, "glide_seconds": 0.45, "bells": 95.0,
 			"waves": [["drone", "I VCF LPF", "sine", 0.1, 47.0], ["drone", "II VCF LPF", "sine", 0.12, 71.0],
 					["drone", "II VCA Level", "sine", 0.25, 43.0], ["drone", "Drift", "random", 0.25, 11.0],
 					["drone", "Delay Mix", "triangle", 0.12, 53.0]] },
 	"center": { "title": "Galactic centre", "mode": "phrygian", "bass": [0, -2, 1], "bass_seconds": 20.0, "gap": 12.0,
 			"tempo": 76.0, "chord_beats": 16, "chords": { "phrygian": ["Dm", "Eb", "Cm"], "locrian": ["Ddim", "Eb", "Gm", "Cm"] },
 			"melody_from": 14, "melody_to": 21, "bright": 0.1, "room": 0.05, "arp": 1.0,
-			"phase": 0.14, "glide": 0.15, "glide_seconds": 1.2, "bells": 0.0,
+			"phase": 0.14, "glide": 0.1, "glide_seconds": 0.2, "bells": 0.0,
 			"waves": [["drone", "I VCF LPF", "sine", 0.12, 11.0], ["drone", "II VCF LPF", "sine", 0.14, 17.0],
 					["drone", "I VCF RES L", "sine", 0.07, 13.0], ["drone", "II VCA Level", "sine", 0.2, 13.0],
 					["arp", "I VCF LPF", "triangle", 0.15, 13.0], ["arp", "Delay Feedback", "sine", 0.1, 29.0]] },
+	# Two drones to go to, not tied to a place in the sky. Chords are written as if home were D, like everywhere.
+	"blue": { "title": "Blue memory", "mode": "ionian", "bass": [0, -2, -3], "bass_seconds": 24.0, "gap": 8.0,
+			"tempo": 72.0, "chord_beats": 6, "chords": { "ionian": ["D", "G", "Bm", "F#m", "A", "Dsus2", "Dsus4"] },
+			"melody_from": 18, "melody_to": 28, "bright": 0.35, "room": 0.2, "arp": 0.0,
+			"phase": 0.04, "glide": 0.2, "glide_seconds": 0.25, "bells": 0.0,
+			"waves": [["drone", "I VCF LPF", "sine", 0.1, 10.0], ["drone", "II VCF LPF", "sine", 0.12, 23.0],
+					["drone", "II VCA Level", "sine", 0.2, 31.0]] },
+	"time": { "title": "Time", "mode": "aeolian", "bass": [0, -2, -4], "bass_seconds": 30.0, "gap": 12.0,
+			"tempo": 76.0, "chord_beats": 16, "chords": { "aeolian": ["Dm", "Dsus2", "Dsus4"], "ionian": ["D", "Dsus4", "Dsus2"] },
+			"melody_from": 21, "melody_to": 28, "bright": 0.2, "room": 0.1, "arp": 0.0,
+			"phase": 0.05, "glide": 0.15, "glide_seconds": 0.25, "bells": 0.0,
+			"waves": [["drone", "I VCF LPF", "sine", 0.1, 6.3], ["drone", "II VCF LPF", "sine", 0.13, 25.3],
+					["drone", "II VCA Level", "sine", 0.2, 50.5]] },
 }
 const BUS := "Ambient drone"             # the audio bus with the phaser on it
 const BASS_ID := 1000
@@ -85,6 +175,10 @@ const MELODY_ID := 2000
 const ARP_ID := 3000
 const BELL_ID := 4000
 const CHORD_ID := 5000
+const HARMONY_ID := 6000
+const RHYTHM_ID := 7000
+const RUMBLE_ID := 8000
+const GONG_ID := 8500
 ## The bell's deep room, laid over its sound.
 const BELL_ROOM := { "Reverb Mix": 0.6, "Reverb Decay": 0.72 }
 ## Ready-made sounds that are complete as they are: SPACE is not laid over them.
@@ -115,16 +209,17 @@ const ARP_SHAPES := [[0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 1, 3, 2, 4, 3, 1], [0, 1, 
 ## Whether a change of note slides from the old one.
 @export_enum("as the view likes", "always", "never") var gliding := 0
 ## Makes every slide longer or shorter. None is ever under a second.
-@export_range(0.5, 3.0) var glide_length := 1.0
+@export_range(0.5, 10.0) var glide_length := 1.0
 @export_group("Phaser")
 @export var phaser := true
 @export_range(0.25, 4.0) var phaser_speed := 1.0
-@export_range(0.1, 0.9) var phaser_strength := 0.6
+@export_range(0.1, 0.9) var phaser_strength := 0.45
 @export_group("")
 ## Off in tests, which pull the sound out themselves.
 @export var play_out_loud := true
 
 var views: Dictionary = VIEWS.duplicate(true)    # this drone's own copy, so that a mode can be changed
+var setups := {}                         # view -> SETUP with PLACES laid over it, then whatever was changed
 var view := "solar"
 var playing := false
 var drone: AudioStream                   # the two synths
@@ -139,9 +234,30 @@ var chord_name := ""                     # the progression's chord now, "Dm" or 
 
 var _random := RandomNumberGenerator.new()
 var _knob := {}                          # knob name -> its number
-var _base := { "drone": {}, "arp": {} }  # knob name -> where it rests: from the sound, set_knob() or glide_knob()
-var _glide := { "drone": {}, "arp": {} } # knob name -> [where to, how much a second]
-var _sway := { "drone": {}, "arp": {} }  # knob name -> [how far, seconds for one swing, shape], asked for by the app
+var own_home := 38                       # the key picked for every view that has none of its own
+var _phrase := []                        # the melody's phrase: [step, beats] a note
+var _phrase_at := 0
+var _phrase_times := 0                   # chords left before a new one
+var _phrase_bar := 0
+var _phrase_beats := 0
+var _synths := {}                        # part -> its SynthStream
+var _players := {}                       # part -> its AudioStreamPlayer
+var _base := {}                          # part -> knob name -> where it rests: from the sound, set_knob() or glide_knob()
+var _glide := {}                         # part -> knob name -> [where to, how much a second]
+var _sway := {}                          # part -> knob name -> [how far, seconds for one swing, shape], asked for by the app
+var _wave_time := 0.0                    # the views' waves run on their own clock, which "sweep_speed" hurries
+var _harmony := []                       # [note id, note] held over the bass
+var _count_harmony := 0
+var _pad_sound := "?"                    # what the low notes' own synth is loaded with
+var _melody_synth: AudioStream           # where the held melody note is sounding
+var _melody_sound := "?"                 # what the melody's own synth is loaded with
+var _rumble_id := 0
+var _rumble_note := 0
+var _rhythm_age := 0.0                   # seconds since this view came up
+var _rhythm_in := 0.0                    # how far the rhythm has faded in, 0 to 1
+var _step := -1
+var _gong_left := 0.0                    # seconds
+var _pulse_at := 0
 var _waves := {}                         # a view's wave, as written in VIEWS -> how much of it is in, 0 to 1
 var _now := { "bright": 0.0, "room": 0.0, "arp": 0.0, "phase": 0.08 }
 var _bass_id := 0                        # the held voices, 0 when there is none
@@ -177,19 +293,129 @@ var _count_pad := 0
 
 
 func _ready() -> void:
-	drone = ClassDB.instantiate("SynthStream")
-	arp = ClassDB.instantiate("SynthStream")
+	own_home = home_note
+	for place in VIEWS:
+		setups[place] = SETUP.duplicate(true)
+		setups[place].merge(PLACES.get(place, {}), true)
 	_make_bus()
-	drone_player = _player(drone)
-	arp_player = _player(arp)
+	for part in PARTS:
+		_synths[part] = ClassDB.instantiate("SynthStream")
+		_base[part] = {}
+		_glide[part] = {}
+		_sway[part] = {}
+	drone = _synths.drone
+	arp = _synths.arp
 	bell = ClassDB.instantiate("SynthStream")
+	for part in PARTS:
+		_players[part] = _player(_synths[part])
+		if part != "drone" and part != "arp":
+			_players[part].bus = "Master"    # the phaser stays off them: it would turn drums and bells to tin
+	drone_player = _players.drone
+	arp_player = _players.arp
 	bell_player = _player(bell)
 	for i in drone.get_param_count():
 		_knob[drone.get_param_info(i).name] = i
 	set_bell_sound(bell_sound)
 	set_drone_sound(drone_sound)
 	set_arp_sound(arp_sound)
+	for part in KIT:
+		_load_layer(part, KIT[part])
+	_synths.gong.load_preset(GONG)
+	_keep("gong")
 	_random.randomize()
+
+
+func _load_layer(part: String, knobs: Dictionary) -> void:
+	var synth: AudioStream = _synths[part]
+	synth.load_preset(LAYER_FROM)
+	for list in [BLANK, knobs]:
+		for knob in list:
+			synth.set_param(_knob[knob], list[knob])
+	_keep(part)
+
+
+## Remembers where a synth's knobs rest.
+func _keep(part: String) -> void:
+	_glide[part].clear()
+	for knob in _knob:
+		_base[part][knob] = _synths[part].get_param(_knob[knob])
+
+
+## A synth and its player, by the name of its part: for tests and meters.
+func layer(part: String) -> Array:
+	return [_synths[part], _players[part]]
+
+
+## One of a view's settings (see SETUP).
+func get_setting(key: String, of_view := view):
+	return setups[of_view][key]
+
+
+func set_setting(key: String, value, of_view := view) -> void:
+	if not setups.has(of_view) or not SETUP.has(key):
+		return
+	if key == "sound" and of_view == view and value != setups[view].sound:
+		_let_go_low()
+		_bass_left = 0.0
+		_beats_left = 0.0
+	setups[of_view][key] = value
+	if of_view != view:
+		return
+	match key:
+		"rhythm":
+			_rhythm_age = setups[view].after    # switched on by hand: it starts at once
+		"harmony", "pedal":
+			_bass_left = minf(_bass_left, 1.0)
+		"melody_sound":
+			_end_melody()
+		"gong":
+			_gong_left = 0.0
+
+
+## Everything that makes this drone what it is, as plain values: what save_settings() writes.
+func settings() -> Dictionary:
+	var all := { "places": setups.duplicate(true), "knobs": _base.duplicate(true) }
+	for key in SAVED:
+		all[key] = get(key)
+	return all
+
+
+## Takes what settings() gave, or any part of it. What it does not name stays as it is.
+func apply_settings(all: Dictionary) -> void:
+	for key in SAVED:
+		if all.has(key) and (typeof(all[key]) == typeof(get(key)) or (all[key] is float and get(key) is int)):
+			set(key, type_convert(all[key], typeof(get(key))))
+	for place in all.get("places", {}):
+		if setups.has(place):
+			for key in all.places[place]:
+				if SETUP.has(key):
+					setups[place][key] = type_convert(all.places[place][key], typeof(SETUP[key]))
+	for part in all.get("knobs", {}):
+		if _base.has(part):
+			for knob in all.knobs[part]:
+				if _knob.has(knob):
+					set_knob(knob, all.knobs[part][knob], part)
+	home_note = _home_of(view)
+	_move_now()
+	_melody_sound = "?"
+	_pad_sound = "?"
+
+
+func save_settings(path: String) -> Error:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(JSON.stringify(settings(), "\t"))
+	return OK
+
+
+## False if there is no such file, or it does not hold drone settings.
+func load_settings(path: String) -> bool:
+	var all = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+	if not all is Dictionary or not all.get("places") is Dictionary:
+		return false
+	apply_settings(all)
+	return true
 
 
 func _player(stream: AudioStream) -> AudioStreamPlayer:
@@ -232,9 +458,12 @@ func set_bell_sound(sound: String) -> void:
 
 
 func _load(part: String, synth: AudioStream, sound: String) -> void:
+	if OWN.has(sound):
+		_load_layer(part, OWN[sound])
+		return
 	var own := sound == DEEP
 	synth.load_preset(DEEP_FROM if own else sound)
-	var turned: Dictionary = DEEP_KNOBS if own else {} if WHOLE.has(sound) else SPACE[part]
+	var turned: Dictionary = DEEP_KNOBS if own else {} if WHOLE.has(sound) else SPACE.get(part, {})
 	for knob in turned:
 		synth.set_param(_knob[knob], turned[knob])
 	_glide[part].clear()
@@ -317,6 +546,12 @@ func start() -> void:
 		drone_player.play()
 		arp_player.play()
 		bell_player.play()
+		for part in ["pad", "melody", "gong"]:
+			_players[part].play()
+	_rhythm_age = 0.0
+	_rhythm_in = 0.0
+	_step = -1
+	_gong_left = 12.0
 	_bass_index = -1
 	_bass_left = 0.0
 	_bass_id = 0
@@ -339,8 +574,11 @@ func stop() -> void:
 	if not playing:
 		return
 	playing = false
+	_release_harmony()
+	_stop_rumble()
+	_rhythm_in = 0.0
 	if _bass_id != 0:
-		drone.note_off(_bass_id)
+		_low().note_off(_bass_id)
 		_bass_id = 0
 	_end_melody()
 	_release_pad()
@@ -353,10 +591,23 @@ func stop() -> void:
 func set_view(name: String) -> void:
 	if not views.has(name) or name == view:
 		return
+	if setups[name].sound != setups[view].sound:
+		_let_go_low()
+	var was := _music()
 	view = name
+	home_note = _home_of(view)
 	_bass_index = -1
+	_rhythm_age = 0.0
 	_mode = views[view].mode
+	if _music() != was:
+		_release_pad()
+		_release_harmony()
+		_bass_left = 0.0
+		_beats_left = 0.0
 	_move_now()
+	if _music() != was:
+		_bass_left = 0.0
+		mode_changed.emit(playing_mode())
 
 
 ## Changes the mode a view is played in. If that view is up, the music moves over at once.
@@ -371,15 +622,28 @@ func set_mode(mode: String, of_view := view) -> void:
 
 ## The mode being played now: the view's own, or wherever the progression has drifted.
 func playing_mode() -> String:
-	return _mode if music == "progression" else views[view].mode
+	return _mode if _music() == "progression" else views[view].mode
+
+
+## The music of the view that is up.
+func _music() -> String:
+	return setups[view].music if setups[view].music != "" else music
+
+
+func _home_of(of_view: String) -> int:
+	return setups[of_view].home if setups[of_view].home != 0 else own_home
 
 
 ## "wandering" or "progression". What was playing lets go and the other starts at once.
 func set_music(name: String) -> void:
-	if not MUSIC.has(name) or name == music:
+	if not MUSIC.has(name) or name == _music():
 		return
-	music = name
+	if setups[view].music != "":    # this view has its own: change that
+		setups[view].music = name
+	else:
+		music = name
 	_release_pad()
+	_release_harmony()
 	_bass_index = -1
 	_mode = views[view].mode
 	_move_now()
@@ -390,6 +654,10 @@ func set_music(name: String) -> void:
 
 ## Changes the key: the lowest home note, as a MIDI number.
 func set_home(note: int) -> void:
+	if setups[view].home != 0:    # this view has its own key: change that
+		setups[view].home = note
+	else:
+		own_home = note
 	home_note = note
 	_move_now()
 
@@ -413,7 +681,7 @@ func _restart_progression() -> void:
 
 func _end_melody() -> void:
 	if _melody_id != 0:
-		drone.note_off(_melody_id)
+		_melody_synth.note_off(_melody_id)
 	_melody_id = 0
 	_melody_open = false
 	_melody_held = 0.0
@@ -425,9 +693,10 @@ func _will_glide() -> bool:
 
 ## Slides a held voice to another note. The key stays the one that was struck; only its bend moves, along an S curve.
 func _slide(id: int, key: int, note: int, part: String) -> void:
-	var seconds := maxf(1.0, views[view].glide_seconds * glide_length / pace)
+	var seconds := maxf(0.08, views[view].glide_seconds * glide_length / pace)
 	var from: float = _slides[id].bend if _slides.has(id) else 0.0
-	_slides[id] = { "from": from, "to": float(note - key), "at": 0.0, "long": seconds, "bend": from, "sent": 0.0 }
+	var synth: AudioStream = _melody_synth if part == "melody" else _low()
+	_slides[id] = { "from": from, "to": float(note - key), "at": 0.0, "long": seconds, "bend": from, "sent": 0.0, "synth": synth }
 	note_glided.emit(key + roundi(from), note, seconds, part)
 
 
@@ -440,7 +709,7 @@ func _move_slides(delta: float) -> void:
 		slide.bend = lerpf(slide.from, slide.to, smoothstep(0.0, 1.0, slide.at / slide.long))
 		slide.sent += delta
 		if slide.sent >= 0.015 or slide.at >= slide.long:    # no faster than the synth can take them in
-			drone.set_note_bend(id, slide.bend)
+			slide.synth.set_note_bend(id, slide.bend)
 			slide.sent = 0.0
 
 
@@ -451,15 +720,16 @@ func _process(delta: float) -> void:
 ## Moves the music on by `delta` seconds.
 func advance(delta: float) -> void:
 	_time += delta
+	_wave_time += delta * setups[view].sweep_speed
 	var target: Dictionary = views[view]
 	for part in _now:
 		_now[part] = move_toward(_now[part], target[part], delta * pace / view_change_seconds * (1.0 if part != "room" else 0.2))
-	var here: Array = views[view].waves
-	for entry in here:
+	var waves: Array = views[view].waves
+	for entry in waves:
 		if not _waves.has(entry):
 			_waves[entry] = 0.0
 	for entry in _waves:
-		_waves[entry] = move_toward(_waves[entry], 1.0 if here.has(entry) else 0.0, delta * pace / view_change_seconds)
+		_waves[entry] = move_toward(_waves[entry], 1.0 if waves.has(entry) else 0.0, delta * pace / view_change_seconds)
 	for part in _glide:
 		for knob in _glide[part].keys():
 			var glide: Array = _glide[part][knob]
@@ -469,10 +739,17 @@ func advance(delta: float) -> void:
 				_glide[part].erase(knob)
 	_shape_sound(_time)
 	for entry in _waves.keys():          # a wave that has faded out has left its knob at rest, and can go
-		if _waves[entry] == 0.0 and not here.has(entry):
+		if _waves[entry] == 0.0 and not waves.has(entry):
 			_waves.erase(entry)
 	drone_player.volume_db = drone_db
 	bell_player.volume_db = bell_db
+	var here: Dictionary = setups[view]
+	_players.melody.volume_db = here.melody_db
+	_players.pad.volume_db = here.pad_db
+	_players.rumble.volume_db = here.rumble_db
+	_players.gong.volume_db = here.gong_db
+	for row in ROWS:
+		_players[row].volume_db = here.rhythm_db + linear_to_db(maxf(_rhythm_in, 0.001))
 	arp_player.volume_db = arp_db + linear_to_db(maxf(_now.arp, 0.001))
 	_phaser.rate_hz = _now.phase * phaser_speed
 	_phaser.feedback = phaser_strength
@@ -488,11 +765,15 @@ func advance(delta: float) -> void:
 		return
 
 	_move_slides(delta)
+	_load_melody()
+	_move_rumble()
+	_move_rhythm(delta)
+	_move_gong(delta)
 	if _melody_held > 0.0:
 		_melody_held -= delta
 		if _melody_held <= 0.0:
 			_end_melody()
-	if music == "progression":
+	if _music() == "progression":
 		var beats: float = delta * views[view].tempo * pace / 60.0
 		_beats_left -= beats
 		if _beats_left <= 0.0:
@@ -558,17 +839,46 @@ func _put(part: String, knob: String, t: float) -> void:
 	else:
 		for entry in _waves:
 			if entry[0] == part and entry[1] == knob:
-				position += _waves[entry] * entry[3] * wave(entry[2], t, entry[4])
-	var synth := drone if part == "drone" else arp
-	synth.set_param(_knob[knob], clampf(position, 0.0, 1.0))
+				position += _waves[entry] * entry[3] * setups[view].sweep_depth * wave(entry[2], _wave_time, entry[4])
+	_synths[part].set_param(_knob[knob], clampf(position, 0.0, 1.0))
 
 
 func _next_bass() -> void:
 	var here: Dictionary = views[view]
 	_bass_index = (_bass_index + 1) % here.bass.size()
-	bass_note = MusicState.degree_to_note(home_note, here.mode, here.bass[_bass_index])
+	var degree: int = 0 if setups[view].pedal else here.bass[_bass_index]
+	var next := MusicState.degree_to_note(home_note, here.mode, degree)
 	_bass_left = here.bass_seconds / pace
-	_move_bass()
+	if next != bass_note or _bass_id == 0 or _moved:
+		bass_note = next
+		_move_bass()
+	_voice_bass(here.mode, degree)
+
+
+## Over the bass, sometimes nothing, sometimes its fifth or octave, sometimes that and the third above: all of them
+## notes of the mode.
+func _voice_bass(mode: String, degree: int) -> void:
+	_release_harmony()
+	var chance: float = setups[view].harmony
+	var roll := _random.randf()
+	if roll >= chance:
+		return
+	var fifth := MusicState.degree_to_note(home_note, mode, degree + 4)
+	var above: Array = [fifth if fifth - bass_note == 7 and _random.randf() < 0.7 else bass_note + 12]
+	if roll < chance * 0.4:
+		above.append(MusicState.degree_to_note(home_note, mode, degree + 9))    # the third, an octave up
+	for note in above:
+		_count_harmony += 1
+		var id := HARMONY_ID + _count_harmony % 8
+		_low().note_on(id, note, 0.45)
+		_harmony.append([id, note])
+		note_started.emit(note, "harmony")
+
+
+func _release_harmony() -> void:
+	for held in _harmony:
+		_releases.append([2.5 / pace, held[0], _low()])
+	_harmony.clear()
 
 
 ## Takes the held bass to `bass_note`: by sliding, or by striking a new one while the old one dies away.
@@ -577,12 +887,12 @@ func _move_bass() -> void:
 		_slide(_bass_id, _bass_key, bass_note, "bass")
 	else:
 		if _bass_id != 0:
-			_releases.append([3.5 / pace, _bass_id, drone])    # the old one lets go a little later, so the two melt
+			_releases.append([3.5 / pace, _bass_id, _low()])    # the old one lets go a little later, so the two melt
 		_count += 1
 		_bass_id = BASS_ID + _count % 8
 		_bass_key = bass_note
 		_slides.erase(_bass_id)
-		drone.note_on(_bass_id, bass_note, 0.8)
+		_low().note_on(_bass_id, bass_note, 0.8)
 	_moved = false
 	note_started.emit(bass_note, "bass")
 
@@ -626,7 +936,8 @@ func _strike_melody(seconds: float) -> void:
 		_melody_id = MELODY_ID + _count_melody % 6    # a few in turn, so a slide does not bend an old note's tail
 		_melody_key = melody_note
 		_slides.erase(_melody_id)
-		drone.note_on(_melody_id, melody_note, 0.55)
+		_melody_synth = _lead_synth()
+		_melody_synth.note_on(_melody_id, melody_note, 0.55)
 	_melody_open = _will_glide()
 	_melody_held = INF if _melody_open else seconds
 	note_started.emit(melody_note, "melody")
@@ -680,7 +991,7 @@ func _next_chord() -> void:
 	var root: int = read[0]
 	_tones = read[1].map(func(step): return posmod(root + step, 12))
 	chord_name = NOTE_NAMES[posmod(home_note + root, 12)] + _chord.substr(2 if _chord.length() > 1 and _chord[1] in ["#", "b"] else 1)
-	bass_note = home_note + (root if root <= 7 else root - 12)
+	bass_note = home_note + (root if root <= 7 else root - 12) + 12 * setups[view].bass_raise
 	_move_bass()
 
 	var above: Array = []
@@ -688,10 +999,10 @@ func _next_chord() -> void:
 		above.append(posmod(home_note + root + (0 if step == 6 else step), 12))    # never a tritone over the bass
 	while _pad.size() > above.size():
 		var gone: Array = _pad.pop_back()
-		_releases.append([1.0 / pace, gone[0], drone])
+		_releases.append([1.0 / pace, gone[0], _low()])
 	var from := []
 	for i in above.size():
-		from.append(_pad[i][2] if i < _pad.size() else home_note + 14 + 4 * i)
+		from.append(_pad[i][2] if i < _pad.size() else home_note + 14 + 4 * i + 12 * setups[view].raise)
 	var notes: Array = _lead(from, above)[1]
 	for i in notes.size():
 		_move_pad(i, notes[i])
@@ -704,7 +1015,8 @@ func _lead(from: Array, pitches: Array) -> Array:
 	var best := [INF, []]
 	for pitch in pitches:
 		var note := 0
-		for candidate in range(home_note + 10, home_note + 27):
+		var low: int = home_note + 10 + 12 * setups[view].raise
+		for candidate in range(low, low + 17):
 			if candidate % 12 == pitch and (note == 0 or absi(candidate - from[0]) < absi(note - from[0])):
 				note = candidate
 		var rest := pitches.duplicate()
@@ -723,11 +1035,11 @@ func _move_pad(i: int, note: int) -> void:
 		_pad[i][2] = note
 	else:
 		if i < _pad.size():
-			_releases.append([3.5 / pace, _pad[i][0], drone])
+			_releases.append([3.5 / pace, _pad[i][0], _low()])
 		_count_pad += 1
 		var id := CHORD_ID + _count_pad % 12
 		_slides.erase(id)
-		drone.note_on(id, note, 0.45)
+		_low().note_on(id, note, 0.45)
 		if i < _pad.size():
 			_pad[i] = [id, note, note]
 		else:
@@ -737,7 +1049,7 @@ func _move_pad(i: int, note: int) -> void:
 
 func _release_pad() -> void:
 	for held in _pad:
-		drone.note_off(held[0])
+		_low().note_off(held[0])
 	_pad.clear()
 
 
@@ -757,32 +1069,48 @@ func _step_note(steps: Array, degree: int) -> int:
 	return home_note + floori(degree / 7.0) * 12 + steps[posmod(degree, 7)]
 
 
-## The melody's next note: on a new chord the nearest note of it, otherwise the next step of the scale.
+## The melody's next note. It keeps one short phrase, played again over each new chord, so that the ear knows it: on the
+## chord it takes the nearest note of it, then steps along the scale as the phrase says. Now and then the phrase ends
+## another way, and after some chords a new one takes its place.
 func _next_step() -> void:
 	var here: Dictionary = views[view]
 	var into: float = here.chord_beats - _beats_left
 	var landing := into < 0.5
-	if not melody or (not landing and _random.randf() < 0.1):    # a breath
+	if not melody:
 		_end_melody()
 		_melody_left = minf(2.0, _beats_left)
 		return
+	if landing:
+		_phrase_at = 0
+		_phrase_times -= 1
+		if _phrase_times <= 0 or _phrase_beats != here.chord_beats or _phrase_bar != setups[view].bar:
+			_new_phrase()
+	if _phrase_at >= _phrase.size():    # the phrase is over before the chord is: a breath
+		_end_melody()
+		_melody_left = _beats_left
+		return
+	var cell: Array = _phrase[_phrase_at]
+	_phrase_at += 1
+	var move: int = cell[0]
+	if _phrase_at == _phrase.size() and _phrase_times % 4 == 1:
+		move = -move                     # the same phrase, ending the other way
 	var steps := _scale()
 	_degree = clampi(_degree, here.melody_from, here.melody_to)
 	if _degree >= here.melody_to:
 		_direction = -1
 	elif _degree <= here.melody_from:
 		_direction = 1
-	elif not landing and _random.randf() < 0.15:
+	elif landing and _random.randf() < 0.3:
 		_direction = -_direction
 	if landing:
-		for move in [_direction, 0, -_direction, 2 * _direction, -2 * _direction]:
-			if _tones.has(posmod(_step_note(steps, _degree + move) - home_note, 12)):
-				_degree += move
+		for turn in [_direction, 0, -_direction, 2 * _direction, -2 * _direction]:
+			if _tones.has(posmod(_step_note(steps, _degree + turn) - home_note, 12)):
+				_degree += turn
 				break
 	else:
-		_degree += _direction
+		_degree += move * _direction
 	var note := _step_note(steps, _degree)
-	var beats := 1.0 if int(roundf(into)) % 2 == 1 or not _fits(note) else 2.0 if _random.randf() < 0.65 else 4.0
+	var beats: float = cell[1] if _fits(note) else minf(cell[1], 1.0)
 	_melody_left = minf(beats, _beats_left)
 	var seconds: float = _melody_left * 60.0 / (here.tempo * pace) * 0.95
 	if note == melody_note and _melody_id != 0:
@@ -790,6 +1118,21 @@ func _next_step() -> void:
 		return
 	melody_note = note
 	_strike_melody(seconds)
+
+
+## A phrase as long as a chord: for each note, a step up (1), down (-1) or none (0), and its beats, bar by bar.
+func _new_phrase() -> void:
+	_phrase = []
+	_phrase_bar = setups[view].bar
+	_phrase_beats = views[view].chord_beats
+	_phrase_times = _random.randi_range(6, 10)
+	var shapes: Array = BARS[_phrase_bar]
+	var first: Array = shapes[_random.randi() % shapes.size()]
+	var stretch: float = setups[view].stretch
+	for bar in ceili(_phrase_beats / (_phrase_bar * stretch)):
+		var shape: Array = first if bar % 2 == 0 else shapes[_random.randi() % shapes.size()]
+		for beats in shape:
+			_phrase.append([[1, 1, 1, -1, -1, 0][_random.randi() % 6], beats * stretch])
 
 
 ## Call this when something is selected in the app: one bell strike in a deep room. With no key, one that sits well over
@@ -814,7 +1157,7 @@ func ring_bell(key := 0) -> void:
 
 ## The chord on the current bass note, spread upwards from the middle of the keyboard.
 func _arp_notes() -> Array[int]:
-	if music == "progression" and _tones.size() > 2:    # the same spread, of the chord's own notes
+	if _music() == "progression" and _tones.size() > 2:    # the same spread, of the chord's own notes
 		var third: int = posmod(_tones[1] - _tones[0], 12)
 		var fifth: int = posmod(_tones[2] - _tones[0], 12)
 		if fifth == 6:
@@ -823,7 +1166,7 @@ func _arp_notes() -> Array[int]:
 		var spread: Array[int] = [low, low + fifth, low + 12, low + 12 + third, low + 12 + fifth]
 		return spread
 	var mode: String = views[view].mode
-	var root: int = views[view].bass[maxi(_bass_index, 0)]
+	var root: int = 0 if setups[view].pedal else views[view].bass[maxi(_bass_index, 0)]
 	var notes: Array[int] = []
 	for degree in [0, 4, 7, 9, 11]:
 		var note := MusicState.degree_to_note(home_note, mode, root + 7 + degree)
@@ -849,3 +1192,140 @@ func _next_arp() -> void:
 		var second: int = notes[[4, 2, 3, 1][next / 3 % 4]] + 12
 		arp.note_on_beat(ARP_ID + 100 + next % 16, second, 0.3, ARP_STEP, ARP_STEP * 2.0)
 		note_started.emit(second, "arp")
+
+
+# The added layers.
+
+## The synth the bass and chords are on: the drone's, or one of the view's own, loaded when it is first wanted.
+func _low() -> AudioStream:
+	var sound: String = setups[view].sound
+	if sound == "":
+		return drone
+	if sound != _pad_sound:
+		_pad_sound = sound
+		_load("pad", _synths.pad, sound)
+	return _synths.pad
+
+
+## Before the low notes move to another synth: what is held is let go where it sounds.
+func _let_go_low() -> void:
+	_release_harmony()
+	_release_pad()
+	if _bass_id != 0:
+		_releases.append([1.0, _bass_id, _low()])
+		_slides.erase(_bass_id)
+		_bass_id = 0
+
+func _lead_synth() -> AudioStream:
+	return drone if setups[view].melody_sound == "" else _synths.melody
+
+
+## Loads the melody's instrument when the view's choice has changed.
+func _load_melody() -> void:
+	var sound: String = setups[view].melody_sound
+	if sound == _melody_sound or sound == "":
+		return
+	_melody_sound = sound
+	_load("melody", _synths.melody, sound)
+
+
+## A very low note that swells and stays, an octave under the bass.
+func _move_rumble() -> void:
+	var note := bass_note - 12 if setups[view].rumble and bass_note > 0 else 0
+	if note == _rumble_note:
+		return
+	_stop_rumble()
+	if note == 0:
+		return
+	if play_out_loud and not _players.rumble.playing:
+		_players.rumble.play()
+	_rumble_note = note
+	_rumble_id = RUMBLE_ID + _count % 8
+	_synths.rumble.note_on(_rumble_id, note, 0.7)
+	note_started.emit(note, "rumble")
+
+
+func _stop_rumble() -> void:
+	if _rumble_note != 0:
+		_synths.rumble.note_off(_rumble_id)
+	_rumble_note = 0
+
+
+## The rhythm, on the engine's own beat clock: each sixteenth is asked for one step ahead and placed by the engine to
+## the sample, so a slow frame cannot make it stumble. The deep drum's clock leads and the others are set to it.
+func _move_rhythm(delta: float) -> void:
+	var here: Dictionary = setups[view]
+	_rhythm_age += delta
+	var wanted := 1.0 if here.rhythm and _rhythm_age >= here.after else 0.0
+	_rhythm_in = move_toward(_rhythm_in, wanted, delta * pace / (8.0 if wanted > 0.0 else 3.0))
+	if _rhythm_in <= 0.0 and wanted == 0.0:
+		_step = -1
+		if play_out_loud and not here.rhythm:
+			for row in ROWS:
+				if _players[row].playing:
+					_players[row].stop()
+		return
+	var tempo: float = here.tempo * pace
+	var lead: AudioStream = _synths.deep
+	for row in ROWS:
+		if play_out_loud and not _players[row].playing:
+			_players[row].play()
+		_synths[row].set_tempo(tempo)
+		if absf(_synths[row].get_beat() - lead.get_beat()) > 0.02:
+			_synths[row].set_beat(lead.get_beat())
+	var echo := 0.75 * 60.0 / tempo    # three sixteenths
+	_synths.pulse.set_param(_knob["Delay Time"], clampf(log(echo / 0.02) / log(200.0), 0.0, 1.0))
+	_synths.pulse.set_param(_knob["Delay Mix"], here.echo)
+	var step := int(floor(lead.get_beat() * 4.0))
+	if step == _step:
+		return
+	_step = step
+	var bar: int = here.bar * 4          # sixteenths in a bar
+	stepped.emit(posmod(step, bar))
+	var next := posmod(step + 1, bar)
+	for row in ROWS:
+		var pattern: String = here[row]
+		if next >= pattern.length() or pattern[next] != "x":
+			continue
+		var note := _rhythm_note(row)
+		var strong := next % 4 == (2 if row == "shaker" else 0)
+		var velocity: float = (0.9 if strong else 0.6) * _random.randf_range(0.93, 1.07)    # no two hits quite alike
+		_synths[row].note_on_beat(RHYTHM_ID + next, note, clampf(velocity, 0.0, 1.0), 0.25, 0.2)
+		note_started.emit(note, row)
+
+
+func _rhythm_note(row: String) -> int:
+	match row:
+		"deep":
+			return home_note - 5
+		"drum":
+			return home_note
+		"shaker":
+			return home_note + 24
+	_pulse_at += 1    # the pulse walks up and down the notes of the scale that sit over the bass
+	var mode := playing_mode()
+	var steps: Array = MusicState.MODES["dorian" if mode == "chromatic" else mode]
+	var degree: int = maxi(0, steps.find(posmod(bass_note - home_note, 12)))
+	var shape := [0, 4, 7, 4, 9, 7, 4, 2]
+	return MusicState.degree_to_note(home_note + 12, mode, degree + shape[_pulse_at % shape.size()])
+
+
+func _move_gong(delta: float) -> void:
+	var here: Dictionary = setups[view]
+	if not here.gong:
+		return
+	_gong_left -= delta
+	if _gong_left <= 0.0:
+		strike_gong()
+		_gong_left = maxf(1, here.gong_bars) * here.bar * 60.0 / (here.tempo * pace)
+
+
+## One strike of the great gong, on the home note: by itself every few bars, or whenever the app wants it.
+func strike_gong() -> void:
+	if play_out_loud and not _players.gong.playing:
+		_players.gong.play()
+	_count_bell += 1
+	var id := GONG_ID + _count_bell % 8
+	_synths.gong.note_on(id, home_note, 0.9)
+	_releases.append([0.6, id, _synths.gong])
+	note_started.emit(home_note, "gong")

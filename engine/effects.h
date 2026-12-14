@@ -193,10 +193,12 @@ struct Reverb {
 			line[i].write(mixed[i] * 0.35355339f + in[i % 2] * 0.5f);
 		}
 		// Left and right hear all eight, added with patterns that share nothing. How much of their difference is kept
-		// is the width: none is mono, and most of it makes the room wider than the sound that went in.
+		// is the width: none is mono, all of it leaves the two sides unrelated. More difference than that would set
+		// one speaker against the other, which sounds hollow and metallic. Equally loud at every width.
 		const float a = 0.42f * (out[0] - out[1] + out[2] - out[3] + out[4] - out[5] + out[6] - out[7]);
 		const float b = 0.42f * (out[0] + out[1] - out[2] - out[3] + out[4] + out[5] - out[6] - out[7]);
-		const float middle = 0.5f * (a + b), side = 1.5f * width * (a - b);
+		const float loud = 1.0f / std::sqrt(0.5f * (1.0f + width * width));
+		const float middle = 0.5f * loud * (a + b), side = 0.5f * loud * width * (a - b);
 		const float wet_l = middle + side, wet_r = middle - side;
 		l = l * (1.0f - 0.3f * amount) + wet_l * amount;
 		r = r * (1.0f - 0.3f * amount) + wet_r * amount;
@@ -265,7 +267,7 @@ struct Cloud {
 			return;
 		}
 		clean = false;
-		spread = 1.5f * width;
+		spread = std::min(1.5f * width, 1.0f);    // beyond 1 the two speakers would get opposite sound
 		if (seconds != kept_for) {
 			kept_for = seconds;
 			for (int i = 0; i < LINES; i++) {

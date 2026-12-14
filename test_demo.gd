@@ -410,7 +410,7 @@ func _init() -> void:
 
 		# Every page of the panel, not just the first, must stay under the piano and inside the window.
 		root.size = Vector2i(1152, 648)
-		for page in panel.PAGES.keys() + ["Drone settings"]:
+		for page in panel.PAGES.keys() + panel.DRONE_PAGES:
 			panel.show_page(page)
 			await process_frame
 			await process_frame

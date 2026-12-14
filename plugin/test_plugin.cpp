@@ -866,6 +866,127 @@ int main(int argc, char **argv) {
 		expect("a held key is not taken while other notes are only fading", peak(s, 29, 30) > 0.01, peak(s, 29, 30));
 	}
 
+	// Neither reverb may set one speaker against the other, however wide: that sounds hollow and metallic. Heard as
+	// what rings on after a burst of noise, so that no one pitch decides it.
+	for (int cloud = 0; cloud < 2; cloud++) {
+		static synth::Synth engines[2];
+		synth::Synth &engine = engines[cloud];
+		engine.set_sample_rate(RATE);
+		for (auto &change : { std::pair<int, float>{ synth::CHORUS, 0 }, { synth::REVERB, 1 }, { synth::REVERB_WIDTH, 1 }, { synth::REVERB_CLOUD, float(cloud) },
+				{ synth::SAW, 0 }, { synth::SAW_2, 0 }, { synth::SQUARE, 0 }, { synth::SQUARE_2, 0 }, { synth::SINE, 0 }, { synth::SINE_2, 0 },
+				{ synth::NOISE, 1 }, { synth::NOISE_2, 1 }, { synth::RELEASE, 0.01f }, { synth::RELEASE_2, 0.01f } }) {
+			engine.set_param(change.first, synth::to_position(change.first, change.second));
+		}
+		engine.reset();
+		engine.note_on(1, 60, 0.8f);
+		double ll = 0, rr = 0, lr = 0;
+		for (int i = 0; i < 4 * RATE; i++) {
+			float left, right;
+			if (i == RATE) {
+				engine.note_off(1);
+			}
+			engine.next(left, right);
+			if (i > RATE * 11 / 10) {
+				ll += left * left;
+				rr += right * right;
+				lr += left * right;
+			}
+		}
+		const double agreement = lr / std::sqrt(ll * rr + 1e-20);
+		// The cloud's own highs-softening leaves a trace of the sound either side of none.
+		expect(cloud ? "the cloud never sets the speakers against each other" : "the reverb never sets the speakers against each other",
+				agreement > -0.15, agreement);
+	}
+
+	// Striking a held key again, softer or harder, must not click; nor may a jump of the volume knob.
+	for (int what = 0; what < 2; what++) {
+		static synth::Synth engines[2];
+		synth::Synth &engine = engines[what];
+		engine.set_sample_rate(RATE);
+		for (const synth::Preset &sound : synth::PRESETS) {
+			for (int i = 0; i < synth::PARAM_COUNT && !std::strcmp(sound.name, "Pure sine"); i++) {
+				if (synth::preset_sets(i)) {
+					engine.set_param(i, synth::to_position(i, sound.values[i]));
+				}
+			}
+		}
+		engine.reset();
+		float a = 0, b = 0, held = 0, struck = 0;    // the last two samples, and the sharpest step before and after
+		for (int i = 0; i < RATE; i++) {
+			if (i == 0) {
+				engine.note_on(1, 57, 0.9f);
+			}
+			if (i == RATE / 2 + 17) {
+				if (what == 0) {
+					engine.note_on(1, 57, 0.2f);
+				} else {
+					engine.set_param(synth::MASTER_GAIN, synth::to_position(synth::MASTER_GAIN, -30));
+				}
+			}
+			float left, right;
+			engine.next(left, right);
+			const float step = std::fabs(left - 2 * b + a);
+			a = b;
+			b = left;
+			if (i > RATE / 4 && i < RATE / 2) {
+				held = std::fmax(held, step);
+			} else if (i > RATE / 2) {
+				struck = std::fmax(struck, step);
+			}
+		}
+		expect(what == 0 ? "striking a held key again does not click" : "a jump of the volume knob does not click", struck < 4 * held, struck / held);
+	}
+
+	// A high saw must not leak out-of-tune tones: what its upper harmonics would fold back to is all but silent.
+	{
+		static synth::Synth engine;
+		engine.set_sample_rate(RATE);
+		for (int i = 0; i < synth::PARAM_COUNT; i++) {
+			for (const synth::Preset &sound : synth::PRESETS) {
+				if (!std::strcmp(sound.name, "Pure sine") && synth::preset_sets(i)) {
+					engine.set_param(i, synth::to_position(i, sound.values[i]));
+				}
+			}
+		}
+		engine.set_param(synth::SINE, 0);
+		engine.set_param(synth::SINE_2, 0);
+		engine.set_param(synth::SAW, 1);
+		engine.set_param(synth::LP_CUTOFF, 1);
+		engine.reset();
+		const int key = 86, size = 1 << 16;
+		engine.note_on(1, key, 0.75f);
+		std::vector<double> s(size);
+		float left, right;
+		for (int i = 0; i < 20000; i++) {
+			engine.next(left, right);
+		}
+		for (int i = 0; i < size; i++) {
+			engine.next(left, right);
+			const double x = 2 * 3.141592653589793 * i / size;
+			s[i] = left * (0.35875 - 0.48829 * std::cos(x) + 0.14128 * std::cos(2 * x) - 0.01168 * std::cos(3 * x));
+		}
+		auto level = [&](double hz) {    // how strong one frequency is
+			const double turn = 2 * 3.141592653589793 * hz / RATE, k = 2 * std::cos(turn);
+			double a = 0, b = 0;
+			for (double v : s) {
+				const double c = v + k * a - b;
+				b = a;
+				a = c;
+			}
+			return a * a + b * b - k * a * b;
+		};
+		const double hz = synth::note_to_hz(key);
+		double folded = 0;
+		for (int h = 1; h * hz < 2 * RATE; h++) {
+			const double at = std::fabs(h * hz - RATE * std::round(h * hz / RATE));
+			if (h * hz > RATE / 2 && at < 10000 && std::fabs(at - hz * std::round(at / hz)) > 40) {
+				folded += level(at);
+			}
+		}
+		const double under = 10 * std::log10(folded / level(hz) + 1e-20);
+		expect("a high saw adds no out-of-tune tones (dB under the note)", under < -50, under);
+	}
+
 	plugin->destroy(plugin);
 	entry->deinit();
 	dlclose(library);

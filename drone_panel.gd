@@ -6,6 +6,9 @@ extends VBoxContainer
 ## Its sound is the one on the panel; "Play drone" at the top starts and stops it. Set `drone` and `state` before adding.
 
 signal wants_drone                       # a place was picked: it should be heard
+signal loaded                            # saved drone settings have just been taken up
+
+const SAVE_PATH := "user://my_drone.json"
 
 const NOTE_NAMES := ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 const SHAPES := ["Sine", "Triangle", "Ramp up", "Ramp down", "Square", "Random"]    # in the order of the drone's WAVES
@@ -22,6 +25,9 @@ var _depth: HSlider
 var _shape: OptionButton
 var _seconds: HSlider
 var _moving: Label
+var _places := {}                        # view -> its button
+var _home: OptionButton
+var _sliders := {}                       # title -> [slider, the drone's property]
 
 
 func _ready() -> void:
@@ -32,10 +38,9 @@ func _ready() -> void:
 		button.toggle_mode = true
 		button.button_group = group
 		button.button_pressed = view_name == drone.view
+		_places[view_name] = button
 	_label(top, "Music")
 	_music = _option(top, ["Wandering", "Progression"], drone.MUSIC.find(drone.music), _set_music)
-	_note_now = _button(top, "Play a note now", func(): drone.note_now())
-	_button(top, "Ring the bell", func(): drone.ring_bell())
 	_now = _label(top, "")
 	_chord = _label(top, "")
 	drone.note_started.connect(_on_note)
@@ -44,25 +49,26 @@ func _ready() -> void:
 	grid.columns = 8
 	grid.add_theme_constant_override("h_separation", 12)
 	add_child(grid)
-	_slider(grid, "Speed", 0.5, 2.0, drone.pace, func(v): drone.pace = v)
-	_slider(grid, "Drone volume", -30.0, 6.0, drone.drone_db, func(v): drone.drone_db = v)
-	_slider(grid, "Arpeggio volume", -30.0, 6.0, drone.arp_db, func(v): drone.arp_db = v)
-	_slider(grid, "Bell volume", -30.0, 6.0, drone.bell_db, func(v): drone.bell_db = v)
-	_slider(grid, "Glide length", 0.5, 3.0, drone.glide_length, func(v): drone.glide_length = v)
-	_slider(grid, "Phaser speed", 0.25, 4.0, drone.phaser_speed, func(v): drone.phaser_speed = v)
-	_slider(grid, "Phaser strength", 0.1, 0.9, drone.phaser_strength, func(v): drone.phaser_strength = v)
+	_slider(grid, "Speed", 0.5, 2.0, "pace")
+	_slider(grid, "Drone volume", -30.0, 6.0, "drone_db")
+	_slider(grid, "Arpeggio volume", -30.0, 6.0, "arp_db")
+	_slider(grid, "Bell volume", -30.0, 6.0, "bell_db")
+	_slider(grid, "Glide length", 0.5, 10.0, "glide_length")
+	_slider(grid, "Phaser speed", 0.25, 4.0, "phaser_speed")
+	_slider(grid, "Phaser strength", 0.1, 0.9, "phaser_strength")
 	_label(grid, "Gliding")
 	_option(grid, ["as the view likes", "always", "never"], drone.gliding, func(i): drone.gliding = i)
 
 	var switches := _row()
-	_label(switches, "Arpeggio sound (galactic centre)")
+	_label(switches, "Arpeggio sound")
 	var sounds: Array = Array(drone.arp.get_preset_names())
 	_option(switches, sounds, sounds.find(drone.arp_sound), func(i): drone.set_arp_sound(sounds[i]))
 	_label(switches, "Home note")
-	_option(switches, NOTE_NAMES, posmod(drone.home_note, 12), _set_home)
+	_home = _option(switches, NOTE_NAMES, posmod(drone.home_note, 12), _set_home)
 	_check(switches, "Phaser", drone.phaser, func(on): drone.phaser = on)
-	_check(switches, "Melody on top", drone.melody, func(on): drone.melody = on)
-	_check(switches, "Bells now and then", drone.bells, func(on): drone.bells = on)
+	_note_now = _button(switches, "Play a note now", func(): drone.note_now())
+	_button(switches, "Save drone", func(): _now.text = "Drone saved" if drone.save_settings(SAVE_PATH) == OK else "Could not save")
+	_button(switches, "Load drone", _load)
 
 	var moves := _row()
 	_label(moves, "Automate knob")
@@ -85,9 +91,31 @@ func _process(_delta: float) -> void:
 	_chord.text = "%s, %s" % [chord, drone.playing_mode().capitalize()] if drone.playing and chord != "" else ""
 
 
+## Puts the controls where the drone is.
+func refresh() -> void:
+	_places[drone.view].set_pressed_no_signal(true)
+	_home.select(posmod(drone.home_note, 12))
+	_music.select(drone.MUSIC.find(drone.get_setting("music") if drone.get_setting("music") != "" else drone.music))
+	for entry in _sliders.values():
+		entry[0].set_value_no_signal(drone.get(entry[1]))
+
+
+func _load() -> void:
+	if not drone.load_settings(SAVE_PATH):
+		_now.text = "No saved drone found"
+		return
+	refresh()
+	state.root_note = 48 + posmod(drone.home_note, 12)
+	state.mode = drone.playing_mode()
+	loaded.emit()
+	_now.text = "Drone loaded"
+
+
 func _show_view(view_name: String) -> void:
 	drone.set_view(view_name)
+	refresh()
 	state.mode = drone.playing_mode()
+	state.root_note = 48 + posmod(drone.home_note, 12)
 	wants_drone.emit()
 
 
@@ -176,8 +204,9 @@ func _plain_slider(parent: Control, low: float, high: float, step: float) -> HSl
 	return slider
 
 
-func _slider(parent: Control, title: String, low: float, high: float, value: float, action: Callable) -> void:
+func _slider(parent: Control, title: String, low: float, high: float, property: String) -> void:
 	_label(parent, title)
 	var slider := _plain_slider(parent, low, high, 0.05)
-	slider.value = value
-	slider.value_changed.connect(action)
+	slider.value = drone.get(property)
+	slider.value_changed.connect(func(v): drone.set(property, v))
+	_sliders[title] = [slider, property]

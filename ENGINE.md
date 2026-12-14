@@ -425,7 +425,7 @@ and set there, also while it plays. `test_ambient.gd` checks it without speakers
 var drone = preload("res://ambient_drone.gd").new()
 add_child(drone)
 drone.start()
-drone.set_view("interstellar")                 # "solar", "interstellar", "galaxy", "center"
+drone.set_view("interstellar")                 # "solar", "interstellar", "galaxy", "center", "blue", "time"
 drone.set_mode("lydian")                       # this view in another mode, at once
 drone.set_home(41)                             # another key: the lowest home note
 drone.set_music("progression")                 # or "wandering", which it starts with
@@ -440,7 +440,20 @@ drone.gliding = 1                              # 0 as each view likes, 1 always,
 drone.phaser_speed = 2.0                       # also drone.phaser (on/off) and drone.phaser_strength
 drone.note_glided.connect(func(from, to, seconds, part): pass)
 drone.note_started.connect(func(note, part): pass)       # for visuals
+drone.set_setting("rhythm", true)              # one of the view's own settings (table SETUP); also get_setting()
+drone.set_setting("deep", "x.....x.x.....x.")  # a rhythm row: sixteen steps a bar
+drone.strike_gong()                            # one boom of the "Great gong"
+drone.stepped.connect(func(step): pass)        # the rhythm's sixteenth, for visuals
+drone.save_settings("user://my_drone.json")    # everything; load_settings() takes it back, or a shipped file
 ```
+
+- **Places and drones** (`VIEWS`): four places in the sky, and two to go to: `blue` ("Blue memory": C#, slow waltz,
+  chords, no rhythm) and `time` ("Time": low A held, 76 a minute, rhythm after half a minute).
+- **Layers**, each with its own synth: bass (sometimes two or three notes) and chords; melody (`melody_sound`); rumble;
+  great gong; bells; rhythm rows deep hit, soft drum, shaker and pulse (with its echo). The rhythm is placed by the
+  engine's beat clock (`note_on_beat`), so frames cannot make it stumble. What each view switches on is `PLACES`; every
+  setting is in `SETUP`. The panel's **Layers** and **Rhythm** tabs (`layer_pages.gd`) set them.
+- In the progression the melody keeps one short phrase and plays it again over each chord, changing its end now and then.
 
 - What each view plays, which knobs it moves, its phaser speed and how often it glides is the table `VIEWS` at the top of
   the script. The drone's own sound is `Deep swell`: `Slow swell` with the knobs in `DEEP_KNOBS`. `SPACE` is what is
@@ -457,7 +470,8 @@ drone.note_started.connect(func(note, part): pass)       # for visuals
   calls `ring_bell()` when something is selected, or `ring_bell(62)` to give different things their own notes. The
   signals name its part `"bell"`.
 - The phaser is Godot's `AudioEffectPhaser` on a bus the drone adds (`Ambient drone`); the engine has none.
-- A glide bends the held note (`set_note_bend`) over at least a second, each part from its own last note. The engine's
+- A glide bends the held note (`set_note_bend`) as a short slide (a view's `glide_seconds`,
+  stretched by `glide_length`), each part from its own last note. The engine's
   Portamento is not used: it slides from whatever was played last, in any part, and its time depends on the distance.
 - Add `"arp"` as the last argument to reach the arpeggios' synth instead of the drone's.
 

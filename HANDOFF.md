@@ -4,6 +4,25 @@ Rewritten 2026-12-14 for a fresh session. Keep it current: change what is out of
 
 **How the engine works and how an app uses it: `ENGINE.md`.** Keep it current when knobs or Godot calls change.
 
+## The foundation fix (2026-12-14): read before touching the sound
+**The main culprit behind the long-standing metallic, tinny, painful sound:** the plain reverb, used by almost every
+sound, boosted the *difference* between left and right until it was three times stronger than what they shared. The two
+speakers then got largely opposite signals, which cancel and sound hollow, metallic and "detuned". Fixed in
+`engine/effects.h`: width 100 % now means two unrelated sides, never opposed. The Cloud reverb had the same flaw above
+67 % width, capped there. Second fault: saw and square let out-of-tune tones through on high notes (better smoothing of
+their corners, `blep` in `synth.h`). After these, and matching the drones to his reference recordings by measurement,
+he judged it: "much better, much more musical, much more pleasant".
+
+**Rules that follow:** left and right must never be set against each other (measure it: their agreement stays above 0);
+nothing may add tones that are not in the note; and no clip goes to him before it is compared with his reference by
+numbers. `plugin/test_plugin.cpp` checks the first two.
+
+The rest of the engine was then checked by measurement (tuning, every sample rate, random knob settings, clicks): also
+fixed were stray tones from the square wave with "VCO Curve" up, and clicks when a held key was struck again or the
+volume jumped. **Left alone, mild:** Drive (25 % in most sounds) adds faint stray tones on high notes with the filter
+open (48 dB under the note), as do the triangle and the curved saw on very high notes (43 to 52 dB under). Mending
+Drive would change how every sound is.
+
 ## Read this first
 - **GT83** is Tamas's synth, inspired by the Yamaha CS-80: a C++ engine, a Bitwig plug-in and a Godot demo app. The name is his initials (family name first) and birth year. **Not "The Cosmic Key"**: he may use that for a game.
 - The plug-in came first. **The focus now is the engine inside Godot**, to make sound that reacts to what an app is doing (see "Where this is going").
@@ -11,11 +30,11 @@ Rewritten 2026-12-14 for a fresh session. Keep it current: change what is out of
 - **Do not touch `~/Desktop/dev/OutRev`.**
 
 ## Where we stopped (2026-12-14)
-- **Last work:** the drone's Progression (roadmap 1) and the held-note fix (roadmap 3), committed and pushed. The progression is **waiting for his ear**.
+- **Last work, committed and pushed:** the drone's layers, rhythm, gong, saving and its "Blue memory" and "Time" sounds, and the foundation fix above. The Godot library and the plug-in installed on this Mac are built from this code. All headless tests passed: plug-in 196, demo 85, drone 81, instrument 18, music 27. Those tests measure the synths before Godot's bus, so they cannot see what the phaser adds: check output levels with an `AudioEffectCapture` on Master.
+- **His ear:** the new plug-in in Bitwig "sounds good"; the Blue memory and Time clips "much better". **Not judged yet:** the drone played live in the app, its Layers and Rhythm tabs, saving, the rhythm patterns and the Great gong.
 - Before that: the noise heard with several keys held is fixed (commit `65110f6`, pushed). He judged the rendered clips **clean**, and then tried it live: **clean**.
 - What it was: the limiter pushed the volume down in instant steps as a chord started. Now `HEADROOM` in `synth.h` keeps ordinary chords away from it, and it eases down when very big ones reach it. **Do not add look-ahead:** he wants latency as low as possible.
 - **It cost loudness:** every sound is **6 dB quieter**. The Godot drone's three levels are now **7 dB lower** than after that change, because its phaser clipped at the output (his yes, 2026-12-14). He has been told it is quieter. The plug-in's Volume knob reaches +6 dB.
-- The Godot library and the plug-in installed on this Mac are built from the current code. All headless tests passed: plug-in 190, demo 83, drone 63, instrument 18, music 27. Those tests measure the synths before Godot's bus, so they cannot see what the phaser adds: check output levels with an `AudioEffectCapture` on Master.
 - **Not checked:** GitHub's Windows and Linux builds since `978fcb9` (no `gh` on this Mac).
 
 - **The demo's new look and piano** (`skin.gd`, `title_art.gd`, `piano.gd`, `demo.gd`, `demo.tscn`, `synth_panel.gd`). `test_demo.gd` passes (82). He tried it and tuned the softness in small steps until committed on 2026-12-14: treat those numbers as his.
@@ -27,8 +46,11 @@ Rewritten 2026-12-14 for a fresh session. Keep it current: change what is out of
 - **License (his choice, 2026-12-14): the same as his TD Vector app**, AGPL-3.0-or-later with attribution terms (`LICENSE`, `ADDITIONAL_TERMS.md`, `THIRD_PARTY.md`). New source files get the three-line header the others have. He is the owner, so his own private apps are not bound by it; anyone else's contribution would be, so ask him before taking one in. The legal notice is on screen too (top of the plug-in's panel, bottom of the app): the terms require it to stay.
 
 ## Roadmap (his open items, none started unless said)
-1. **The drone was too repetitive and boring** (2026-12-13). Built 2026-12-14, **not judged by ear yet**: a second kind of music beside the old "wandering" one (kept as it was), picked on the Drone settings tab: **Progression** (random chords per view in all seven modes, stepwise melody). **He will give more chords**: add them by name in `VIEWS` (ENGINE.md section 11). Clips: `bin/listen/progression/` (recorded turned down, so they are clean). The drone's clipping through its phaser is fixed by the lower levels (peaks now under 0.7). **Later, when he sends them:** his own MIDI files, simplified and slowed, played by the drone as a further choice; do not fetch any before then. Public-domain candidates, if wanted: Satie Gymnopédie 1, Bach Prelude in C and Air, on Mutopia (check each file's licence).
-2. **Tinny, metallic sound in the Godot app.** One cause fixed (computer keys and clicks hit at full force; now 0.75): he says maybe better, not sure, not gone. Suspects, not proven: the plain reverb (every sound but Temple bell; only 2 of its 8 echoes move, where the Cloud he liked has 16 drifting) and the drone's phaser. Cloud is on the Effects tab.
+
+- **Drone layers, rhythm, gong, "Blue memory" and "Time" drones, saving** (asked and built 2026-12-14; ENGINE.md section 11, clips in `bin/listen/layers/`; see "His ear" above for what is judged). His two reference recordings were kept out of the repo (never copy their notes) and measured for key, tempo, harmony, tone and width; he has since deleted or meant to delete them, so ask before expecting them. Deep swell was made less metallic (less resonance, chorus and pulse sweep, gentler phaser). Still missing against the references: a build-up and fade over minutes, and loose human timing.
+- **Later, Godot app only (asked 2026-12-14, not VST: Bitwig does this there): import his own sample files** to play in the app, **and record what is played and save the recording.** Not designed; plan with him first.
+1. **The drone was too repetitive and boring** (2026-12-13). Built 2026-12-14, judged only inside the Blue memory and Time clips: a second kind of music beside the old "wandering" one (kept as it was), picked on the Drone settings tab: **Progression** (random chords per view in all seven modes, stepwise melody). **He will give more chords**: add them by name in `VIEWS` (ENGINE.md section 11). Clips: `bin/listen/progression/` (recorded turned down, so they are clean). The drone's clipping through its phaser is fixed by the lower levels (peaks now under 0.7). **Later, when he sends them:** his own MIDI files, simplified and slowed, played by the drone as a further choice; do not fetch any before then. Public-domain candidates, if wanted: Satie Gymnopédie 1, Bach Prelude in C and Air, on Mutopia (check each file's licence).
+2. **Tinny, metallic sound:** solved, see "The foundation fix" at the top. The drone's phaser stays: he likes it.
 3. **A held note being taken** when all 16 voices are busy: fixed 2026-12-14 (fading voices go first). The installed plug-in has it.
 4. **Save button** at the top of the plug-in that keeps the knobs as his own sound and lists it. Parked: he said leave it if Bitwig's own preset saving works (it should; not checked in Bitwig). Automatic names are simple, typing a name is fiddly in a hand-drawn panel. The Godot demo has a one-slot Save.
 5. **Tempo control** for the arpeggio in the Godot app (fixed at 120; offered, not answered).
@@ -85,7 +107,7 @@ Likes: the ring modulator, gliding, the new look, the width work, Sweep pad, Bri
 | `plugin/test_plugin.cpp`, `test_view.cpp`, `test_panel_mac.mm` | Headless tests. |
 | `godot_ext/`, `synth.gdextension` | The engine as a Godot extension (debug libraries only listed). |
 | `demo.*`, `piano.gd`, `skin.gd`, `synth_panel.gd`, `drone_panel.gd` | Godot demo, the project's main scene: **one screen** (he wants one instrument). A two-octave piano (`piano.gd`: computer keyboard as A W S E D …, mouse, MIDI) above all knobs in tabs, a Play drone button (the drone plays **the sound picked on the panel**, never switches it: he asked), an arpeggio row (patterns, rate, octaves, gate) and the Drone settings tab. **He hated a selector that made no sound when pressed:** every control must be heard or visibly do something. Ask before leaving out features a music app would have. `skin.gd` repeats the look of `plugin/panel_art.h`, and `title_art.gd` is copied from `plugin/title_gt83.h`: change them together. The demo no longer uses `modal_instrument.gd` (kept for VR). |
-| `ambient_drone.gd`, `test_ambient.gd` | The ambient drone and its test. |
+| `ambient_drone.gd`, `layer_pages.gd`, `test_ambient.gd` | The ambient drone, its Layers and Rhythm tabs, and its test. |
 | `modal_instrument.gd`, `music_state.gd` | The keys, modes and chords, in GDScript. |
 | `bin/` (git-ignored) | `before-*/` folders and `before-history-clean.bundle` are ways back; `listen/` has clips; `guide/GT83 how it works.html` is a picture guide he asked for. |
 

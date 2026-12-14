@@ -21,9 +21,24 @@ namespace synth {
 // MIDI note 69 = A4 = 440 Hz. An octave (12 notes) doubles it.
 inline float note_to_hz(int note) { return 440.0f * std::pow(2.0f, (note - 69) / 12.0f); }
 
-// Smooths the sharp corners of saw and square waves, which would otherwise whistle on high notes ("polyBLEP").
+// Smooths the sharp corners of saw and square waves, which would otherwise add tones that are out of tune with the
+// note ("polyBLEP"). Spread over two samples each side of the corner; from the phase alone, so it adds no delay.
 inline float blep(float t, float step) {
-	if (t < step) {
+	if (step < 0.2f) {
+		const float reach = 2.0f * step;
+		float d;    // samples from the corner
+		if (t < reach) {
+			d = t / step;
+		} else if (t > 1.0f - reach) {
+			d = (t - 1.0f) / step;
+		} else {
+			return 0.0f;
+		}
+		const float far = 2.0f - std::fabs(d), near = std::fmax(0.0f, 1.0f - std::fabs(d));
+		const float size = far * far * far * far / 12.0f - near * near * near * near / 3.0f;
+		return d < 0.0f ? size : -size;
+	}
+	if (t < step) {    // very high notes, where the corners would reach into each other
 		t /= step;
 		return t + t - t * t - 1.0f;
 	}
@@ -207,6 +222,7 @@ private:
 		}
 		if (!sounding) {    // from silence, settings apply at once instead of gliding there
 			update(1.0f);
+			gain_now = gain;
 		}
 		ring_rising = ring_rising || !holding;    // the ring sweep starts again only after all keys were up
 		// Notes struck together count as one chord: each glides from whatever was played before the chord.
@@ -376,6 +392,7 @@ public:
 	}
 
 	void reset() {
+		gain_now = gain;
 		voices = {};
 		arp = Arp();
 		arping = false;
@@ -459,8 +476,9 @@ public:
 			// Echo and reverb add up: turned down when that gets too loud, rather than clipped.
 			out_limiter.next(left, right, 0.95f, sample_rate);
 		}
-		left *= gain;
-		right *= gain;
+		gain_now += (gain - gain_now) * finger_smoothing;    // a jump of the volume knob would click
+		left *= gain_now;
+		right *= gain_now;
 	}
 
 private:
@@ -494,6 +512,7 @@ private:
 		bool sweep_rising = false;
 		float phase = 0.0f, wobble = 0.0f, level = 0.0f, sweep = 0.0f;
 		float off_pitch = 0.0f, off_cut = 0.0f;    // -1..1: how this note differs from the others
+		float loud = -1.0f;    // how hard it was hit, as loudness: eased there, so a new strike does not click
 		Stage stage = ATTACKING;
 		float fixed[FIXED] = {};    // -1..1, see Own
 		float pace = 1.0f;    // how fast this voice's envelopes run
@@ -546,6 +565,7 @@ private:
 	float latest_to = 0.0f, chord_from = 0.0f;
 	uint64_t clock = 0, chord_at = 0;
 	float gain = 1.0f;
+	float gain_now = 1.0f;
 	struct Tone {
 		float offset = 0.0f, bass = 0.0f, lows = 0.0f, highs = 0.0f;
 	};
@@ -912,7 +932,8 @@ private:
 			square *= 1.0f - 0.5f * curve * along;
 		}
 		saw += blep(layer.phase, step);
-		square = square + blep(layer.phase, step) - blep(falling, step);
+		// The curve makes the square's jumps smaller, so their corners need less smoothing.
+		square = square + (1.0f - 0.25f * curve) * (blep(layer.phase, step) - blep(falling, step));
 		const float sine = std::sin(layer.phase * TURN);
 		const float noise = random(v);
 		float source = saw * knob[SAW] + square * knob[SQUARE] + noise * knob[NOISE];    // the sine skips the filters
@@ -951,7 +972,8 @@ private:
 			layer.low2.step(low, g_low, 1.414f, low, unused);
 		}
 		const float loud = (1.0f - touch[HIT_LOUD - HIT_BRIGHT] * (1.0f - v.velocity)) * (1.0f + touch[PRESS_LOUD - HIT_BRIGHT] * v.pressure);
-		return (low + sine * knob[SINE]) * layer.level * loud * knob[VOLUME];
+		layer.loud += (loud - layer.loud) * (layer.loud < 0.0f ? 1.0f : finger_smoothing);
+		return (low + sine * knob[SINE]) * layer.level * layer.loud * knob[VOLUME];
 	}
 
 	// An overloaded transistor stage: loud parts are rounded off, one side a little more than the other.

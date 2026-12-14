@@ -27,6 +27,8 @@ var drone: Node                         # ambient_drone.gd, or null
 var state: Node                         # the shared MusicState, so the drone and the keys stay in one key
 var save_path := "user://my_synth.json"
 var drone_page: Control
+var layer_pages := {}                   # "Layers" and "Rhythm"
+const DRONE_PAGES := ["Drone settings", "Layers", "Rhythm"]
 
 var _sliders := {}                      # knob number -> its slider, for the page on show
 var _presets: OptionButton
@@ -84,7 +86,7 @@ func _ready() -> void:
 	var tabs := _row(box)
 	tabs.add_theme_constant_override("separation", 2)
 	var group := ButtonGroup.new()
-	for page in PAGES.keys() + (["Drone settings"] if drone else []):
+	for page in PAGES.keys() + (DRONE_PAGES if drone else []):
 		var tab := _button(tabs, page, show_page.bind(page))
 		tab.toggle_mode = true
 		tab.button_group = group
@@ -102,15 +104,31 @@ func _ready() -> void:
 		var holder := Look.plate(box)
 		drone_page.custom_minimum_size = Vector2(1060, 142)
 		holder.add_child(drone_page)
+		drone_page.loaded.connect(_take_drone_sound)
+		for page in ["Layers", "Rhythm"]:
+			var added: Control = load("res://layer_pages.gd").new()
+			added.drone = drone
+			added.page = page
+			added.wants_drone.connect(play_drone.bind(true))
+			var plate := Look.plate(box)
+			added.custom_minimum_size = Vector2(1060, 142)
+			plate.add_child(added)
+			layer_pages[page] = added
 	show_page("Layer I")
 
 
 func show_page(page: String) -> void:
 	_tabs[page].set_pressed_no_signal(true)
-	_strip.visible = page != "Drone settings"
+	_strip.visible = not DRONE_PAGES.has(page)
 	if drone:
 		drone_page.get_parent().visible = page == "Drone settings"
-	if page == "Drone settings":
+		for added in layer_pages:
+			layer_pages[added].get_parent().visible = page == added
+			if page == added:
+				layer_pages[added].refresh()
+		if page == "Drone settings":
+			drone_page.refresh()
+	if DRONE_PAGES.has(page):
 		return
 	for column in _strip.get_children():
 		_strip.remove_child(column)
@@ -230,6 +248,15 @@ func _give_drone_the_sound() -> void:
 		var info: Dictionary = synth.get_param_info(i)
 		if info.section != ARP_ROW:    # the drone's held notes must not be broken up
 			drone.set_knob(info.name, synth.get_param(i))
+
+
+## After drone settings are loaded, the panel shows the drone's sound, so that starting it does not undo them.
+func _take_drone_sound() -> void:
+	for i in synth.get_param_count():
+		var info: Dictionary = synth.get_param_info(i)
+		if info.section != ARP_ROW:
+			synth.set_param(i, drone.get_knob(info.name))
+	refresh()
 
 
 ## Moves the sliders to where the knobs are.

@@ -23,7 +23,7 @@ Paths are from the Godot project folder (`godot/` in the app). `res://` is that 
 |---|---|
 | `synth.gdextension` | Tells Godot where the library is. It expects `res://bin/`; edit its paths if put elsewhere. |
 | `bin/libsynth.windows.template_debug.x86_64.dll` | The engine for Windows. Not in git: see below. |
-| `ambient_drone.gd` + `music_state.gd` | The drone. Keep the two side by side. |
+| `ambient_drone.gd` + `music_state.gd` | The drone. Keep the two side by side. `layer_pages.gd` is demo only. |
 | `modal_instrument.gd` (optional) | VR keys played by touch (`finger` group). It loads `res://music_state.gd` by that exact path. |
 
 The file headers say AGPL: that binds other people. Tamas owns GT83 and may use it in Physis on any terms; leave the headers in.
@@ -65,7 +65,7 @@ func _init() -> void:
 	print("GT83: %d knobs, %d sounds, loudest %.2f" % [synth.get_param_count(), synth.get_preset_names().size(), peak])
 	quit(0 if peak > 0.01 else 1)
 ```
-Expect 128 knobs and 23 sounds. (Tamas's Mac shows 31: eight private sounds exist only there. Do not depend on them.)
+Expect 128 knobs and 24 sounds. (Tamas's Mac shows 32: eight private sounds exist only there. Do not depend on them.)
 
 ## Using it
 The drone (check for the class first: the script fails without the library):
@@ -74,6 +74,7 @@ var drone: Node
 if ClassDB.class_exists("SynthStream"):
 	drone = load("res://ambient_drone.gd").new()
 	add_child(drone)
+	drone.load_settings("res://drone.json")   # optional: what was set and saved in the demo (user://my_drone.json)
 	drone.set_music("progression")      # or "wandering"
 	drone.start()                       # stop() lets it die away
 ```
@@ -117,11 +118,11 @@ Tamas says the app will definitely use pitch bend.
   rule (0.03 ms a step here). Tidy it in hangszer if it shows up.
 
 ## Cost
-On an Apple M5 Pro, the drone's three synths take about **8 %** of one core (wandering) to **11 %** (progression, the
-Galactic Centre). 16 notes on one synth: about 8 to 10 %. Not measured on the PC; on a Quest expect several times more.
+On an Apple M5 Pro, the drone and all its layers take about **7 %** of one core (solar system) to **12 %** ("Time",
+with rhythm and gong). 16 notes on one synth: about 8 to 10 %. Not measured on the PC; on a Quest expect several times more.
 
 ## Where the drone stands
-- The progression is new and **Tamas has not judged it by ear yet**. He will send more chords: each view's are in
+- The progression is new: **Tamas has judged it only in the "Blue memory" and "Time" clips**. He will send more chords: each view's are in
   `VIEWS` at the top of `ambient_drone.gd`.
 - Later he will send his own MIDI files to be simplified, slowed and played by the drone. Not built.
 - Music that plays by itself: only this drone. Do not add more unasked.
