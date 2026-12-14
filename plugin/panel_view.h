@@ -70,24 +70,28 @@ public:
 		if (whole) {
 			front = back;
 		}
+		// The graphs hover: their shadows fall on the tops of the knobs below. So their area is cleared first, those knobs
+		// are drawn again, and the graphs go on top.
+		if (!whole) {
+			for (const Section &section : layout.sections) {
+				if (section.graph != NONE) {
+					const Box box = graph_box(section);
+					front.restore(back, box.x - 14, box.y - 14, box.width + 28, box.height + 34);
+				}
+			}
+		}
 		for (size_t i = 0; i < layout.controls.size(); i++) {
 			const Control &control = layout.controls[i];
-			if (whole || now[i] != shown[i]) {
+			if (whole || now[i] != shown[i] || layout.sections[control.section].graph != NONE) {
 				if (!whole) {
 					front.restore(back, control.x, control.y, control.big ? control.width : CELL_W, control.big ? control.height : CELL_H);
 				}
 				draw_knob(control, now[i], layout.sections[control.section].colour);
 			}
 		}
-		if (whole || changed || marks) {
-			for (const Section &section : layout.sections) {
-				if (section.graph != NONE) {
-					const Box box = graph_box(section);
-					if (!whole) {
-						front.restore(back, box.x - 10, box.y - 10, box.width + 20, box.height + 20);    // the glow reaches this far
-					}
-					draw_graph(section);
-				}
+		for (const Section &section : layout.sections) {
+			if (section.graph != NONE) {
+				draw_graph(section);
 			}
 		}
 		if (whole || preset != shown_preset) {
@@ -96,7 +100,7 @@ public:
 				front.restore(back, button.x, button.y, button.width - 22, button.height);
 			}
 			if (preset >= 0 && preset < synth::PRESET_COUNT) {
-				paint::text(front, synth::PRESETS[preset].name, button.x + 6, button.y + 8, button.width - 30, 9, false, paint::rgb(0xF2F3F5));
+				paint::text(front, synth::PRESETS[preset].name, button.x + 6, button.y + 18.4f, button.width - 30, 12.2f, false, paint::rgb(0xF2F3F5));
 			}
 		}
 		if (open) {
@@ -275,9 +279,9 @@ private:
 		char words[32];
 		synth::to_text(control.id, position, words, sizeof(words));
 		if (control.big) {
-			paint::text(front, words, control.x, control.y + 86, control.width, 9, false, rgb(0xC3C9D4));
+			paint::text(front, words, control.x, control.y + 96.4f, control.width, 12.2f, false, rgb(0xC3C9D4));
 		} else {
-			paint::text(front, words, control.x, control.y + 57, CELL_W, 8, false, rgb(0xCBD1DC));
+			paint::text(front, words, control.x, control.y + 66.3f, CELL_W, 10.9f, false, rgb(0xCBD1DC));
 		}
 		if (synth::is_switch(control.id)) {    // a two-way switch, clicked rather than turned
 			const bool on = position > 0.5f;
@@ -298,7 +302,7 @@ private:
 		const float from = two_way ? 0.5f : 0.0f;    // "no change" is in the middle for these
 		if (std::fabs(position - from) > 0.002f) {
 			front.fill(Path::thick_arc(centre.x, centre.y, control.big ? panel_art::BIG_RING : panel_art::RING,
-							   first + span * std::fmin(from, position), first + span * std::fmax(from, position), control.big ? 4 : 3.5f),
+							   first + span * std::fmin(from, position), first + span * std::fmax(from, position), control.big ? panel_art::BIG_RING_WIDTH : panel_art::RING_WIDTH),
 					rgb(tint));
 		}
 		const float radius = control.big ? panel_art::BIG_KNOB : panel_art::KNOB;
@@ -317,32 +321,71 @@ private:
 		const std::vector<GraphPoint> points = graph_points(section.graph, section.layer, [&](int id) { return owner.get(owner.context, id); }, &handles);
 		auto place = [&](const GraphPoint &p) { return paint::Point{ box.x + p.x * box.width, box.y + box.height - p.y * box.height }; };
 		const float floor = section.graph == SWEEP_GRAPH ? box.y + box.height / 2 : box.y + box.height;
-		if (section.graph == SWEEP_GRAPH) {    // where the cut-off knobs are
+		std::vector<paint::Point> rings;    // the points to take hold of
+		std::vector<float> sizes;
+		for (const GraphHandle &handle : handles) {
+			const bool holding = (dragged[0] >= 0 || dragged[1] >= 0) && dragged[0] == handle.x_id && dragged[1] == handle.y_id;
+			rings.push_back(place(handle.at));
+			sizes.push_back(holding ? 7.25f : 6.0f);
+		}
+		if (section.graph == SWEEP_GRAPH) {    // where the cut-off knobs are, printed on the metal
 			for (float x = box.x; x < box.x + box.width; x += 6) {
-				front.fill_rect(x, floor - 0.5f, std::fmin(3.0f, box.x + box.width - x), 1, rgb(0xFFFFFF, 0.22f));
+				const float end = std::fmin(x + 3.0f, box.x + box.width);
+				for (const auto &piece : outside({ x, floor }, { end, floor }, rings, sizes)) {
+					const float length = piece.second.x - piece.first.x;
+					front.fill_rect(piece.first.x, floor + 0.5f, length, 1, rgb(0x000000, 0.5f));
+					front.fill_rect(piece.first.x, floor - 0.5f, length, 1, rgb(0xFFFFFF, 0.28f));
+				}
 			}
 		}
-		std::vector<paint::Point> line;
-		for (const GraphPoint &p : points) {
-			line.push_back(place(p));
+		// The line is the knob rings' width and colour, and hovers over the brushed metal: its shadow falls below it. It
+		// stops at the edge of each point, so the metal shows through.
+		Path stroke;
+		for (size_t i = 1; i < points.size(); i++) {
+			for (const auto &piece : outside(place(points[i - 1]), place(points[i]), rings, sizes)) {
+				stroke.capsule(piece.first, piece.second, panel_art::RING_WIDTH);
+			}
 		}
-		Path area;
-		area.move_to(box.x, floor);
-		for (const paint::Point &p : line) {
-			area.line_to(p.x, p.y);
-		}
-		area.line_to(line.back().x, floor);
-		front.fill(area, rgb(section.colour, 0.2f));
-		const Path stroke = Path::stroke(line, 1.75f);
-		front.shadow(stroke, 0, 6, rgb(section.colour, 0.9f));    // the glow
+		front.shadow(stroke, 4.5f, 2.5f, rgb(0x000000, 0.85f));
 		front.fill(stroke, rgb(section.colour));
-		for (const GraphHandle &handle : handles) {
-			const paint::Point centre = place(handle.at);
-			const bool holding = (dragged[0] >= 0 || dragged[1] >= 0) && dragged[0] == handle.x_id && dragged[1] == handle.y_id;
-			const float r = holding ? 5.5f : 4;
-			front.fill(Path::circle(centre.x, centre.y, r + 0.75f), rgb(0xEDEAE3));
-			front.fill(Path::circle(centre.x, centre.y, r - 0.75f), rgb(holding ? 0xEDEAE3 : 0x0E0F12));
+		for (size_t i = 0; i < rings.size(); i++) {
+			const Path ring = Path::thick_arc(rings[i].x, rings[i].y, sizes[i], 0, 2 * paint::PI, panel_art::RING_WIDTH);
+			front.shadow(ring, 4.5f, 2.5f, rgb(0x000000, 0.85f));
+			front.fill(ring, rgb(section.colour));
 		}
+	}
+
+	// The parts of the line from a to b that lie outside all the circles.
+	static std::vector<std::pair<paint::Point, paint::Point>> outside(paint::Point a, paint::Point b, const std::vector<paint::Point> &centres, const std::vector<float> &radii) {
+		std::vector<std::pair<float, float>> parts = { { 0.0f, 1.0f } };
+		const float dx = b.x - a.x, dy = b.y - a.y, square = dx * dx + dy * dy;
+		for (size_t i = 0; i < centres.size(); i++) {
+			const float ox = a.x - centres[i].x, oy = a.y - centres[i].y;
+			const float half = ox * dx + oy * dy, apart = ox * ox + oy * oy - radii[i] * radii[i];
+			const float root = half * half - square * apart;
+			if (square <= 0 || root <= 0) {
+				if (square <= 0 && apart < 0) {
+					parts.clear();
+				}
+				continue;
+			}
+			const float enter = (-half - std::sqrt(root)) / square, leave = (-half + std::sqrt(root)) / square;
+			std::vector<std::pair<float, float>> left;
+			for (const auto &part : parts) {
+				if (part.first < std::fmin(part.second, enter)) {
+					left.push_back({ part.first, std::fmin(part.second, enter) });
+				}
+				if (std::fmax(part.first, leave) < part.second) {
+					left.push_back({ std::fmax(part.first, leave), part.second });
+				}
+			}
+			parts = left;
+		}
+		std::vector<std::pair<paint::Point, paint::Point>> pieces;
+		for (const auto &part : parts) {
+			pieces.push_back({ { a.x + dx * part.first, a.y + dy * part.first }, { a.x + dx * part.second, a.y + dy * part.second } });
+		}
+		return pieces;
 	}
 
 	void draw_menu(int current) {
@@ -356,9 +399,9 @@ private:
 		for (int i = 0; i < synth::PRESET_COUNT; i++) {
 			const Box row = menu_item(layout, i);
 			if (i == hover) {
-				front.fill_rect(row.x + 4, row.y, row.width - 8, row.height, rgb(0x6CA9DC, 0.35f));
+				front.fill_rect(row.x + 4, row.y, row.width - 8, row.height, rgb(0x3AA3FF, 0.35f));
 			}
-			paint::text(front, synth::PRESETS[i].name, row.x + 8, row.y + 3, row.width - 16, 9, false, rgb(i == current ? 0xC9A14F : 0xF0F1F4));
+			paint::text(front, synth::PRESETS[i].name, row.x + 8, row.y + 13.4f, row.width - 16, 12.2f, false, rgb(i == current ? 0xC9A14F : 0xF0F1F4));
 		}
 	}
 };

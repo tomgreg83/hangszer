@@ -13,9 +13,10 @@ Darwin)
 	FLAGS="$FLAGS -arch arm64"
 	OUT=bin/HangszerSynth.clap
 	PLUGIN=$OUT/Contents/MacOS/HangszerSynth
+	rm -rf "$OUT/Contents/Resources"
 	mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 	cp plugin/Info.plist "$OUT/Contents/Info.plist"
-	cp plugin/fonts/OFL.txt "$OUT/Contents/Resources/Michroma-OFL.txt"    # the typeface's licence goes where it goes
+	cp plugin/fonts/GUST-FONT-LICENSE.txt "$OUT/Contents/Resources/TeXGyreHeros-LICENSE.txt"    # the typeface's licence goes where it goes
 	$CXX $FLAGS -fobjc-arc -bundle -fvisibility=hidden plugin/hangszer_clap.cpp plugin/panel_mac.mm -framework Cocoa -o "$PLUGIN"
 	codesign --force --sign - "$OUT"
 	TARGET="$HOME/Library/Audio/Plug-Ins/CLAP" ;;
@@ -24,7 +25,7 @@ Linux)
 	OUT=bin/HangszerSynth.clap
 	PLUGIN=$OUT
 	$CXX $FLAGS -shared -fPIC -fvisibility=hidden plugin/hangszer_clap.cpp plugin/panel_x11.cpp -lX11 -o "$PLUGIN"
-	cp plugin/fonts/OFL.txt bin/HangszerSynth-Michroma-OFL.txt
+	cp plugin/fonts/GUST-FONT-LICENSE.txt bin/HangszerSynth-TeXGyreHeros-LICENSE.txt
 	TARGET="$HOME/.clap" ;;
 MINGW* | MSYS* | CYGWIN*)
 	# Clang with Microsoft's libraries: their math is far quicker than MinGW's, which the synth leans on for every
@@ -40,7 +41,7 @@ MINGW* | MSYS* | CYGWIN*)
 	OUT=bin/HangszerSynth.clap
 	PLUGIN=$OUT
 	$CXX $FLAGS -shared plugin/hangszer_clap.cpp plugin/panel_win.cpp -lgdi32 -luser32 -o "$PLUGIN"
-	cp plugin/fonts/OFL.txt bin/HangszerSynth-Michroma-OFL.txt
+	cp plugin/fonts/GUST-FONT-LICENSE.txt bin/HangszerSynth-TeXGyreHeros-LICENSE.txt
 	limit() { "$@"; }
 	TARGET="$LOCALAPPDATA/Programs/Common/CLAP" ;;
 *)

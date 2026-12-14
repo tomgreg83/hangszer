@@ -48,7 +48,7 @@ inline Layout make_layout() {
 	struct Item { int id; const char *label; int column, line; };
 	struct Group { const char *title; int colour; int columns; std::vector<Item> items; GraphKind graph = NONE; int at = 0; };
 	// Three colours: what makes the sound, what shapes and moves it, and how loud it is and how it is played.
-	const int OCHRE = 0xC9A14F, MINT = 0x92D6B6, MARINE = 0x6CA9DC;
+	const int OCHRE = 0xC9A14F, MINT = 0x92D6B6, MARINE = 0x3AA3FF;
 	auto layer = [&](int at, int pwm_speed, int pwm_depth, int touch) {
 		return std::vector<Group>{
 			{ "VCO", OCHRE, 3, { { at + SAW, "Saw", 0, 0 }, { at + SQUARE, "Square", 1, 0 }, { at + SINE, "Sine", 2, 0 }, { at + NOISE, "Noise", 0, 1 }, { at + PULSE_WIDTH, "PW", 1, 1 }, { at ? TRIANGLE_2 : TRIANGLE, "Triangle", 2, 1 } } },

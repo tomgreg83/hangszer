@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "font_michroma.h"
+#include "font_heros.h"
 
 namespace paint {
 
@@ -319,27 +319,29 @@ struct Canvas : Picture {
 	}
 };
 
-// Text. Sizes are in points, as type is usually measured; `bold` thickens the one weight there is.
-inline float text_width(const std::string &words, float size) {
+// Text. Sizes are in points, as type is usually measured; `spacing` is extra room between letters, as a share of the size.
+inline float text_width(const Face &face, const std::string &words, float size, float spacing) {
 	float units = 0;
+	int count = 0;
 	for (unsigned char c : words) {
 		if (c >= 32 && c < 127) {
-			units += michroma::LETTERS[c - 32].advance;
+			units += face.letters[c - 32].advance;
+			count++;
 		}
 	}
-	return units * size / michroma::UNITS;
+	return units * size / face.units + std::max(0, count - 1) * spacing * size;
 }
 
-inline Path text_path(const std::string &words, float x, float baseline, float size) {
+inline Path text_path(const Face &face, const std::string &words, float x, float baseline, float size, float spacing) {
 	Path path;
-	const float k = size / michroma::UNITS;
+	const float k = size / face.units;
 	for (unsigned char c : words) {
 		if (c < 32 || c >= 127) {
 			continue;
 		}
-		const michroma::Letter &letter = michroma::LETTERS[c - 32];
+		const Letter &letter = face.letters[c - 32];
 		for (int i = letter.first; i < letter.first + letter.count; i++) {
-			const michroma::Step &s = michroma::STEPS[i];
+			const Step &s = face.steps[i];
 			if (s.kind == 0) {
 				path.move_to(x + s.a * k, baseline - s.b * k);
 			} else if (s.kind == 1) {
@@ -348,40 +350,22 @@ inline Path text_path(const std::string &words, float x, float baseline, float s
 				path.quad_to(x + s.a * k, baseline - s.b * k, x + s.c * k, baseline - s.d * k);
 			}
 		}
-		x += letter.advance * k;
+		x += letter.advance * k + spacing * size;
 	}
 	return path;
 }
 
-// One line, centred between x and x + width, its top at y. Words too wide for that are set a little smaller. It has a
-// dark edge below, as if printed on metal.
-inline void text(Canvas &canvas, const std::string &words, float x, float y, float width, float size, bool bold, Colour ink) {
-	float wide = text_width(words, size);
+// One line, centred between x and x + width, standing on `baseline`. Words too wide for that are set a little smaller. It
+// has a dark edge below, as if printed on metal.
+inline void text(Canvas &canvas, const std::string &words, float x, float baseline, float width, float size, bool bold, Colour ink, float spacing = 0.01f) {
+	const Face &face = bold ? HEROS_BOLD : HEROS_REGULAR;
+	float wide = text_width(face, words, size, spacing);
 	if (wide > width - 1) {
 		size *= (width - 1) / wide;
 		wide = width - 1;
 	}
-	const float left = x + (width - wide) / 2, baseline = y + size * michroma::ASCENDER / michroma::UNITS;
-	const Path letters = text_path(words, left, baseline, size);
-	Mask m = canvas.mask(letters, 2);
-	if (bold && m.w > 0) {    // the letters' edges drawn as a line too, and the two joined
-		Path edges;
-		for (const auto &loop : letters.loops) {
-			for (size_t i = 0; i < loop.size(); i++) {
-				edges.capsule(loop[i], loop[(i + 1) % loop.size()], size * 0.07f);
-			}
-		}
-		const Mask line = canvas.mask(edges, 2);
-		for (int j = 0; j < m.h; j++) {
-			for (int i = 0; i < m.w; i++) {
-				const int u = m.x + i - line.x, v = m.y + j - line.y;
-				if (u >= 0 && v >= 0 && u < line.w && v < line.h) {
-					float &cover = m.cover[static_cast<size_t>(j) * m.w + i];
-					cover = std::max(cover, line.at(u, v));
-				}
-			}
-		}
-	}
+	const float left = x + (width - wide) / 2;
+	Mask m = canvas.mask(text_path(face, words, left, baseline, size, spacing), 2);
 	const int drop = std::max(1, static_cast<int>(canvas.scale + 0.5f));
 	m.y += drop;
 	canvas.fill(m, { 0, 0, 0, 0.7f });

@@ -1,4 +1,4 @@
-// The look of the panel: brushed metal, raised plates, sunken screens and metal knobs, all painted by code.
+// The look of the panel: brushed metal, raised plates and metal knobs, all painted by code.
 // Everything that never moves is painted once into one picture, the "backdrop". Light comes from the top left.
 #pragma once
 
@@ -16,6 +16,7 @@ using paint::rgb;
 
 inline constexpr float KNOB = 14, BIG_KNOB = 22;       // knob radius
 inline constexpr float RING = 18.5f, BIG_RING = 28;    // radius of the coloured ring around it
+inline constexpr float RING_WIDTH = 1.75f, BIG_RING_WIDTH = 2;
 
 // Where a control's knob is centred.
 inline paint::Point centre_of(const panel::Control &control) {
@@ -94,25 +95,28 @@ inline void title(Canvas &c, float x, float y, float cap) {
 	c.fade(path, y, y + cap, rgb(0xFFFFFF), rgb(0xAEB4C0));
 }
 
+// Horizontal brush strokes: light and dark streaks to lay over a colour, one number for each pixel.
+inline std::vector<float> brush_streaks(int width, int height) {
+	std::vector<float> streaks(static_cast<size_t>(width) * height);
+	Noise noise;
+	float row = 0, streak = 0;
+	for (size_t i = 0; i < streaks.size(); i++) {
+		if (i % width == 0) {
+			row = noise.next();
+			streak = noise.next();
+		}
+		streak = streak * 0.97f + noise.next() * 0.24f;
+		streaks[i] = std::max(-1.0f, std::min(row * 0.55f + streak * 0.6f + noise.next() * 0.12f, 1.0f));
+	}
+	return streaks;
+}
+
 // Everything on the panel that never moves.
 inline Canvas backdrop(const panel::Layout &layout, float scale) {
 	using namespace panel;
 	Canvas c(layout.width, layout.height, scale);
 
-	// Horizontal brush strokes: light and dark streaks to lay over a colour, one number for each pixel.
-	std::vector<float> streaks(c.pixels.size());
-	{
-		Noise noise;
-		float row = 0, streak = 0;
-		for (size_t i = 0; i < streaks.size(); i++) {
-			if (i % c.w == 0) {
-				row = noise.next();
-				streak = noise.next();
-			}
-			streak = streak * 0.97f + noise.next() * 0.24f;
-			streaks[i] = std::max(-1.0f, std::min(row * 0.55f + streak * 0.6f + noise.next() * 0.12f, 1.0f));
-		}
-	}
+	const std::vector<float> streaks = brush_streaks(c.w, c.h);
 	auto brush = [&](const Path &shape, float strength) {
 		c.fill_with(c.mask(shape), [&](float x, float y) {
 			const int i = std::min(c.w - 1, static_cast<int>(x * scale)), j = std::min(c.h - 1, static_cast<int>(y * scale));
@@ -128,13 +132,13 @@ inline Canvas backdrop(const panel::Layout &layout, float scale) {
 	brush(all, 0.12f);
 	title(c, MARGIN + ROW_LABEL, 13, 18);    // lined up with the left edge of the first plates
 	for (int r = 0; r < 2; r++) {
-		paint::text(c, r == 0 ? "I" : "II", MARGIN - 5, HEADER + r * ROW + SECTION_TITLE + CELL_H + GRAPH_EXTRA / 2 - 14, 24, 20, true, rgb(0xC4C8D1));
+		paint::text(c, r == 0 ? "I" : "II", MARGIN - 5, HEADER + r * ROW + SECTION_TITLE + CELL_H + GRAPH_EXTRA / 2 + 9, 24, 22, true, rgb(0xC4C8D1));
 	}
-	paint::text(c, "I+II", MARGIN - 9, HEADER + 2 * ROW + SHARED_ROW + SECTION_TITLE + 22, 34, 9.5f, true, rgb(0xC4C8D1));
+	paint::text(c, "I+II", MARGIN - 9, HEADER + 2 * ROW + SHARED_ROW + SECTION_TITLE + 33, 34, 13, true, rgb(0xC4C8D1));
 
 	// The raised button that shows the preset, and its label.
 	const float bx = layout.width - MARGIN - 180;
-	paint::text(c, "PRESETS", bx - 84, 16, 78, 9, true, rgb(0xC4C8D1));
+	paint::text(c, "PRESETS", bx - 84, 26.4f, 78, 12, true, rgb(0xC4C8D1), 0.06f);
 	const Path button = Path::round_rect(bx, 9, 180, 26, 3);
 	c.shadow(button, 2, 4, rgb(0x000000, 0.65f));
 	c.fade(button, 9, 35, rgb(0x585D68), rgb(0x31343B));
@@ -154,16 +158,7 @@ inline Canvas backdrop(const panel::Layout &layout, float scale) {
 		brush(outline, 0.10f);
 		bevel(c, x, y, w, h, true);
 
-		paint::text(c, section.title, section.x, section.y, section.width, 8.5f, true, rgb(section.colour));
-		c.fill_rect(section.x + 7, section.y + 14, section.width - 14, 1.5f, rgb(section.colour));    // the printed stripe
-
-		if (section.graph != NONE) {    // a sunken screen
-			const Box box = graph_box(section);
-			const float sx = box.x - 5, sy = box.y - 4, sw = box.width + 10, sh = box.height + 8;
-			c.fade(Path::rect(sx, sy, sw, sh), sy, sy + sh, rgb(0x05070A), rgb(0x121820));
-			c.fade(Path::rect(sx, sy, sw, 9), sy, sy + 9, rgb(0x000000, 0.75f), rgb(0x000000, 0));
-			bevel(c, sx, sy, sw, sh, false);
-		}
+		paint::text(c, section.title, section.x, section.y + 9.8f, section.width, 11.4f, true, rgb(section.colour), 0.06f);
 	}
 
 	// Knob bodies, their grooves and names.
@@ -172,15 +167,15 @@ inline Canvas backdrop(const panel::Layout &layout, float scale) {
 		const paint::Point centre = centre_of(control);
 		if (!synth::is_switch(control.id)) {
 			const float radius = control.big ? BIG_KNOB : KNOB;
-			c.fill(Path::thick_arc(centre.x, centre.y, control.big ? BIG_RING : RING, 0.75f * paint::PI, 2.25f * paint::PI, control.big ? 4 : 3.5f), rgb(0x08090B, 0.85f));
+			c.fill(Path::thick_arc(centre.x, centre.y, control.big ? BIG_RING : RING, 0.75f * paint::PI, 2.25f * paint::PI, control.big ? BIG_RING_WIDTH : RING_WIDTH), rgb(0x08090B, 0.85f));
 			c.shadow(Path::circle(centre.x, centre.y, radius), control.big ? 4 : 3, control.big ? 6 : 4, rgb(0x000000, 0.75f));
 			c.fill(Path::circle(centre.x, centre.y, radius + 0.5f), rgb(0x101114));
 			c.draw(control.big ? master : control.bright ? bright : dark, centre.x - radius, centre.y - radius);
 		}
 		if (control.big) {
-			paint::text(c, control.label, control.x, control.y + 70, control.width, 10, true, rgb(0xF2F3F5));
+			paint::text(c, control.label, control.x, control.y + 81.5f, control.width, 13.6f, true, rgb(0xF2F3F5));
 		} else {
-			paint::text(c, control.label, control.x - 2, control.y + 44, CELL_W + 4, 7.7f, false, rgb(0xF0F1F4));
+			paint::text(c, control.label, control.x - 2, control.y + 53, CELL_W + 4, 10.5f, false, rgb(0xF0F1F4));
 		}
 	}
 	return c;

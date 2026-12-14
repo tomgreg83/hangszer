@@ -7,13 +7,14 @@ Rewritten 2026-12-13 for a fresh session. Keep it current: change what is out of
 ## Read this first
 - **GT83** is Tamas's synth, inspired by the Yamaha CS-80: a C++ engine, a Bitwig plug-in and a Godot demo app. The name is his initials (family name first) and birth year. **Not "The Cosmic Key"**: he may use that for a game.
 - The plug-in came first. **The focus now is the engine inside Godot**, to make sound that reacts to what an app is doing (see "Next").
-- This folder is its **own git repo**: `git@github.com:tomgreg83/hangszer.git` (private, branch `main`). The game around it (`~/Desktop/dev/The Cosmic Key/`) is a separate repo, and the `CLAUDE.md` one folder up is about that game, not GT83.
+- This folder is its **own git repo**: `git@github.com:tomgreg83/hangszer.git` (branch `main`; **public** as of 2026-12-13: he asked for it to be private, which waits until he can sign in to GitHub; pushing from this Mac works without that). The game around it (`~/Desktop/dev/The Cosmic Key/`) is a separate repo, and the `CLAUDE.md` one folder up is about that game, not GT83.
 - **Do not touch `~/Desktop/dev/OutRev`.**
 
 ## State right now
 - Commit and push only when he asks. Check `git status` for what is where.
 - **Clock and arpeggiator, 2026-12-13** (`engine/arp.h`, knobs 122-125, `note_on_beat` in Godot). Built, tested by measurement, installed, committed; **not tried by him**, not checked inside Bitwig itself. Before it: `bin/before-clock/`. Ready-made sounds leave the arpeggiator alone.
-- **Linux and Windows, 2026-12-13** (he wants GT83 on all three). One set of code: the panel now draws itself (`plugin/paint.h`, `panel_art.h`, `panel_view.h`) and each system has only a window file. Built and tested **on the Mac only**. The Windows and Linux window files were checked for syntax against hand-written stand-in headers, **never compiled for real or run**. `.github/workflows/build.yml` builds both on GitHub once pushed (private repo: it uses the account's monthly free minutes). Next: push, fix what GitHub reports, then he tries it on a real machine.
+- **Linux and Windows, 2026-12-13** (he wants GT83 on all three, and chose to keep Windows). One set of code: the panel draws itself (`plugin/paint.h`, `panel_art.h`, `panel_view.h`) and each system has only a window file. **GitHub now builds both and the plug-in tests pass** (`89e22c8`), with the Godot library; downloads `gt83-windows` and `gt83-linux` are on the run's page (kept until 2027-03-14). **Neither has been opened on a real computer**: no window, mouse or host has been tried there. Windows compiles with clang: with MinGW 16 notes took 36% of a core, with clang 16.8%. A failed build prints its error lines as public annotations.
+- **Panel redone for reading and looks, 2026-12-13** (installed, committed and pushed, not checked inside Bitwig; he said "this is great, it's getting there"): he could not read the Michroma text, headings least of all. All text is now TeX Gyre Heros (free Helvetica twin, GUST licence in `plugin/fonts/`, shipped with the plug-in), regular and bold; only the GT83 logo is unchanged; Michroma is gone. He asked for no divider lines under section names ("less is more"), and for graphs that are not black screens but stand off the brushed metal with a drop shadow, "breaking the fourth wall": a metal-bar version was tried and dropped: each graph is now one line, the same width (1.75) and colour as the knob rings (rings halved, he asked), with no fill, floating on its shadow; its points are hollow rings in the same colour, the line stopping at their edge, and the blue is more saturated (0x3AA3FF, he asked). Before all this: `bin/before-heros/`.
 - **Harmony (modes, chords, progressions) belongs in the Godot app, not the engine** (recommended 2026-12-13, his go-ahead pending). `music_state.gd` is the start. Next goal he named: generated music from app events, deep pads below and higher notes above, always in harmony.
 - **Warmth work, 2026-12-13,** after he said the sounds were thin, not warm, and off even with Detune 0. Causes found: the saw was upside down against the square and sine and cancelled the lowest tone (up to 34 dB); chords overloaded the output's soft clipper; the chorus bent pitch about 32 cents with no depth control. Fixed, and added Chorus depth, Drive, Warmth and Drift. Every preset but Pure sine got depth 0.35, Drive 0.25, Warmth 0.4, Drift 0.2.
 - **Bass, pan and limits, same day,** after he said it still lacked bass. The sounds converted from slider positions (5 from the manual, 8 local) had filters far too closed and some envelope times far too long: cut-offs, envelope depth and times redone; key follow 0.75 instead of 1. Added Bass and the Pan section (sweep left and right, layers apart). Raised many knob limits (he finds low caps pointless; long attacks are welcome) and made resonance ring much harder at the top. **He has not heard it yet; he means to test it on 2026-12-13.** Before and after clips: `bin/listen/`.
@@ -43,9 +44,9 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
   - 19 in the project: 11 in `engine/presets.h` (five of them converted from the CS-80 manual's patch charts) and 8 designed on GT83's knobs in `engine/presets_own.inc` (Copper horns, Night strings, Slow tide, Neon lead, Glass harp, Floor bass, Iron bells, Dust choir).
   - **8 more on this Mac only**, in `engine/presets_local.inc`: git-ignored, so **never push it**, and git does not back it up. `presets.h` includes it when it is there.
 - **Plug-in:** input from notes, pitch wheel, sustain and expression pedals, channel and per-note pressure, and Bitwig's note expressions. The mod wheel does nothing (he maps it in Bitwig). Its "Presets" menu shows the preset last picked and is saved with the project.
-- **Panel** (all systems), 1384 x 728: a row per layer, a master column beside them, and three shared rows. Brushed metal, raised plates, sunken graphs with points to drag, metal knobs (silver = what you reach for while playing), its own preset menu. Drag up/down, Shift for fine, double-click resets.
-  - His design calls (2026-12-13): **three colours only**, muted ochre (makes the sound), mint (shapes and moves it), marine blue (loudness and playing); no pink. **One typeface everywhere**: Michroma (SIL Open Font License, `plugin/fonts/`; the licence goes out with the plug-in). Short graphs.
-  - `plugin/make_font.py` turns the font into shapes (`font_michroma.h`), so nothing loads a font at run time. Title: Microgramma Extd D Bold as outlines.
+- **Panel** (all systems), 1384 x 728: a row per layer, a master column beside them, and three shared rows. Brushed metal, raised plates, raised metal graphs with points to drag, metal knobs (silver = what you reach for while playing), its own preset menu. Drag up/down, Shift for fine, double-click resets.
+  - His design calls (2026-12-13): **three colours only**, muted ochre (makes the sound), mint (shapes and moves it), marine blue (loudness and playing); no pink. **Readable comes first**: Helvetica-like text, headings included. Short graphs. He judges from pictures: show one before asking.
+  - `plugin/make_font.py` turns the fonts into shapes (`font_heros.h`), so nothing loads a font at run time. Title: Microgramma Extd D Bold as outlines. Graph shadows must stay within the area `panel_view.h` cleans up (knobs start just below); `test_view` catches it.
   - Windows and Linux follow the host's screen scale; small text at 100% scale on a 1080p screen is untried.
 - **Godot:** `SynthStream` has notes, knobs, presets, per-note bend, pitch wheel, pressure, and the sustain and expression pedals. The playing controls were checked once by recording Godot's audio; no test in the project covers them. The demo's sliders show **layer 1 only**.
 
@@ -60,7 +61,7 @@ Tamas is an art director and graphic designer with some coding knowledge, new to
 | `plugin/panel_mac.mm`, `panel_win.cpp`, `panel_x11.cpp` | One window file per system: change these only for window or mouse plumbing. |
 | `plugin/build.sh`, `.github/workflows/build.yml` | Build and test here; GitHub builds Windows and Linux. |
 | `plugin/test_plugin.cpp`, `test_view.cpp`, `test_panel_mac.mm` | Headless tests. `test_view` writes `bin/panel_view.bmp` and `panel_menu.bmp`; the Mac one `bin/panel.png`. |
-| `godot_ext/`, `synth.gdextension` | The engine as a Godot extension (Windows and Linux lines listed, not yet built). |
+| `godot_ext/`, `synth.gdextension` | The engine as a Godot extension (Windows and Linux libraries build on GitHub; never loaded in Godot there). |
 | `demo.*`, `synth_panel.gd` | Godot demo. |
 | `modal_instrument.gd`, `music_state.gd`, `instrument_recipe.gd`, `recipe_panel.gd` | The mode-based instrument, modes and chords, and the older overtone sound, in GDScript. |
 
@@ -93,7 +94,7 @@ Yamaha's owner's manual is in `thirdparty/reference/cs80/` (copyrighted, never c
 **The goal:** plug GT83 into **Universum**, his VR-first astronomy app based on real science (Godot, GDScript, on GitHub, on his Windows PC, not on this Mac: do not touch it until he says). Layers of star and galaxy data drive the engine's knobs and notes. He calls it an artistic experiment to refine as we go, and says it will definitely use pitch bend.
 
 Suggested steps, **none agreed yet**:
-1. A **Windows build** of the Godot extension (and release builds): `synth.gdextension` has only the Mac debug line.
+1. **Try the Windows Godot library** on his PC, and make release builds: `synth.gdextension` lists debug ones only.
 2. A **drop-in folder** (`addons/gt83/`: extension, binaries, a few GDScript helpers) that copies into any Godot project.
 3. Delay time and LFO speed locked to the clock (not asked for yet).
 
@@ -108,8 +109,7 @@ Suggested steps, **none agreed yet**:
 ## Also open (not started)
 - Sound: he is open to going beyond the CS-80 (a third oscillator, anything). Not built: sample-and-hold, tempo sync and left/right movement for the LFO; phaser, distortion and other effects; key pressure cannot bring in a silent layer.
 - Not tried on real hardware: the pressure knobs (he has a keyboard with aftertouch, apart from the Keystation 61 at the Mac).
-- On Windows: the plug-in needs its own panel drawing (only the layout carries over).
-- Later: Linux build for Bitwig.
+- Try the Windows and Linux plug-ins on real machines.
 - godot-cpp, CLAP and Godot are MIT-licensed, which allows closed-source use.
 
 Older handoff notes are in git history (`git log -- HANDOFF.md`).

@@ -53,6 +53,6 @@ jobs:
           if-no-files-found: error
           path: |
             bin/HangszerSynth.clap
-            bin/HangszerSynth-Michroma-OFL.txt
+            bin/HangszerSynth-TeXGyreHeros-LICENSE.txt
             bin/libsynth.*.dll
             bin/libsynth.*.so
