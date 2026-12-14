@@ -370,16 +370,20 @@ Ranges are the real values. Evenly spaced unless marked: "multiplying" knobs use
 
 ## 9. Ready-made sounds
 
-These 19 are in the project. A build on one computer may have more (`engine/presets_local.inc`, not in git), so an
+These 23 are in the project. A build on one computer may have more (`engine/presets_local.inc`, not in git), so an
 app should rely only on these.
 
 | Kind | Names |
 |---|---|
 | Brass | Sweep brass (the starting sound), Brass, Copper horns |
-| Strings and pads | Strings, Night strings, Slow swell, Slow tide, Dust choir |
+| Strings and pads | Strings, Night strings, Bright strings, Slow swell, Slow tide, Sweep pad, Dust choir |
 | Leads | Hollow lead, Neon lead, Flute |
-| Keys, plucks and bells | Electric piano, Organ, Glass harp, Iron bells, Gong |
+| Keys, plucks and bells | Electric piano, Organ, Glass harp, Iron bells, Gong, Bright bell, Temple bell |
 | Low, plain and noise | Floor bass, Pure sine, Wind |
+
+Bright bell and Temple bell ring every key through the ring modulator at a fixed 205 Hz, so their overtones are not in
+tune with the key: that is the bell. Bright bell sounds a fifth and two octaves above the key; Temple bell at the key and
+two octaves up. Sweep pad is made for low keys held long.
 
 ## 10. Pairing data with sound
 
@@ -403,3 +407,43 @@ A few things that help: keep notes in a mode so any data sounds musical; let one
 gently and not one knob wildly; ease jumpy data over seconds in the app.
 
 **What we tried** (add to this as we go):
+
+## 11. The ambient drone
+
+`ambient_drone.gd` is a slow background drone built on the engine, for an app that shows the sky at several scales.
+`ambient.tscn` is a screen to try it (`Godot --path . ambient.tscn`); `test_ambient.gd` checks it without speakers.
+
+```gdscript
+var drone = preload("res://ambient_drone.gd").new()
+add_child(drone)
+drone.start()
+drone.set_view("interstellar")                 # "solar", "interstellar", "galaxy", "center"
+drone.set_mode("lydian")                       # this view in another mode, at once
+drone.set_home(41)                             # another key: the lowest home note
+drone.set_knob("I VCF LPF", 0.6)               # any knob in section 8, by name, position 0..1
+drone.glide_knob("Reverb Mix", 0.8, 5.0)       # ...there over 5 seconds
+drone.sway_knob("II VCA Level", 0.2, 30.0, "triangle")   # ...or keep it moving: sine triangle rise fall square random
+drone.note_now()                               # a melody note at once, for something worth noticing
+drone.ring_bell()                              # something was selected: one bright strike in a deep room
+drone.set_bell_sound("Temple bell")            # or "Bright bell"; also drone.bell_db, drone.bells (on its own too)
+drone.gliding = 1                              # 0 as each view likes, 1 always, 2 never; drone.glide_length
+drone.phaser_speed = 2.0                       # also drone.phaser (on/off) and drone.phaser_strength
+drone.note_glided.connect(func(from, to, seconds, part): pass)
+drone.note_started.connect(func(note, part): pass)       # for visuals
+```
+
+- What each view plays, which knobs it moves, its phaser speed and how often it glides is the table `VIEWS` at the top of
+  the script. The drone's own sound is `Deep swell`: `Slow swell` with the knobs in `DEEP_KNOBS`. `SPACE` is what is
+  laid over any other ready-made sound to make it wide.
+- The bell is its own synth, past the phaser. On its own it strikes rarely and never at the galactic centre; an app
+  calls `ring_bell()` when something is selected, or `ring_bell(62)` to give different things their own notes. The
+  signals name its part `"bell"`.
+- The phaser is Godot's `AudioEffectPhaser` on a bus the drone adds (`Ambient drone`); the engine has none.
+- A glide bends the held note (`set_note_bend`) over at least a second, each part from its own last note. The engine's
+  Portamento is not used: it slides from whatever was played last, in any part, and its time depends on the distance.
+- Add `"arp"` as the last argument to reach the arpeggios' synth instead of the drone's.
+
+**Moving it into another Godot project:** copy `ambient_drone.gd` and `music_state.gd` (keep them side by side), and
+`synth.gdextension` with the libraries it lists in `bin/`. A Windows library is built by GitHub or with `scons` there;
+only debug builds are listed, so an exported app needs release builds too.
+

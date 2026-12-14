@@ -1,0 +1,229 @@
+extends SceneTree
+## Headless check of ambient_drone.gd: runs each view for a while without speakers, and looks at the notes and the sound.
+##   perl -e 'alarm 180; exec @ARGV' /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script test_ambient.gd
+
+const STEP := 1024                       # sound made between two moves of the music
+
+var failed := 0
+var drone: Node
+var drone_out: AudioStreamPlayback
+var arp_out: AudioStreamPlayback
+var bell_out: AudioStreamPlayback
+var bell_peak := 0.0
+var notes := []                          # [note, part, bass note at that moment]
+var width := 0.0                         # of the last run: how much differs between left and right
+var balances := []                       # ...and which side was louder, every two seconds
+
+
+func expect(name: String, cond: bool, detail: String = "") -> void:
+	print(("PASS  " if cond else "FAIL  ") + name + ("   " + detail if detail != "" else ""))
+	if not cond:
+		failed += 1
+
+
+## Runs the music and the two synths side by side. Returns [loudest sample, average loudness of the drone, of the arpeggios].
+func run(seconds: float) -> Array:
+	var peak := 0.0
+	var squares := [0.0, 0.0]
+	var count := 0
+	var rate := AudioServer.get_mix_rate()
+	var middle := 0.0
+	var side := 0.0
+	var left := 0.0
+	var right := 0.0
+	var samples := 0
+	balances = []
+	for block in int(seconds * rate / STEP):
+		drone.advance(STEP / rate)
+		var a: PackedVector2Array = drone_out.mix_audio(1.0, STEP)
+		var b: PackedVector2Array = arp_out.mix_audio(1.0, STEP)
+		var c: PackedVector2Array = bell_out.mix_audio(1.0, STEP)
+		var gain_c := db_to_linear(drone.bell_player.volume_db)
+		var gain_a := db_to_linear(drone.drone_player.volume_db)
+		var gain_b := db_to_linear(drone.arp_player.volume_db)
+		for i in range(0, a.size(), 4):
+			var sum := a[i] * gain_a + b[i] * gain_b + c[i] * gain_c
+			bell_peak = maxf(bell_peak, absf(c[i].x * gain_c))
+			peak = maxf(peak, maxf(absf(sum.x), absf(sum.y)))
+			middle += pow(sum.x + sum.y, 2)
+			side += pow(sum.x - sum.y, 2)
+			left += sum.x * sum.x
+			right += sum.y * sum.y
+			samples += 1
+			if samples >= int(2.0 * rate / 4):
+				balances.append((sqrt(left) - sqrt(right)) / maxf(sqrt(left) + sqrt(right), 0.000001))
+				left = 0.0
+				right = 0.0
+				samples = 0
+			squares[0] += pow(a[i].x * gain_a, 2)
+			squares[1] += pow(b[i].x * gain_b, 2)
+			count += 1
+	width = sqrt(side / maxf(middle, 0.000001))
+	return [peak, sqrt(squares[0] / count), sqrt(squares[1] / count)]
+
+
+func _init() -> void:
+	drone = load("res://ambient_drone.gd").new()
+	drone.play_out_loud = false
+	drone.set_process(false)
+	root.add_child(drone)
+	await process_frame
+	drone.set_process(false)
+	drone.set_seed(7)
+	drone.note_started.connect(func(note, part): notes.append([note, part, drone.bass_note]))
+	drone_out = drone.drone.instantiate_playback()
+	arp_out = drone.arp.instantiate_playback()
+	bell_out = drone.bell.instantiate_playback()
+	bell_out.start(0.0)
+	drone_out.start(0.0)
+	arp_out.start(0.0)
+	drone.start()
+
+	var music: GDScript = load("res://music_state.gd")
+	for view in drone.VIEWS:
+		drone.set_view(view)
+		run(12.0)                        # the change itself
+		notes.clear()
+		var heard := run(90.0)
+		var here: Dictionary = drone.VIEWS[view]
+		var bass := notes.filter(func(n): return n[1] == "bass")
+		var tune := notes.filter(func(n): return n[1] == "melody")
+		var arps := notes.filter(func(n): return n[1] == "arp")
+		var rung := notes.filter(func(n): return n[1] == "bell")
+		if here.bells > 0.0:
+			expect("the bell strikes on its own only rarely", rung.size() <= 4, str(rung.size()))
+		else:
+			expect("no bell here on its own", rung.is_empty(), str(rung.size()))
+		var scale: Array = music.MODES[here.mode]
+		var wrong := notes.filter(func(n): return not scale.has(posmod(n[0] - drone.home_note, 12)))
+		var clashes := notes.filter(func(n): return n[1] != "bass" and posmod(n[0] - n[2], 12) in [1, 6])
+		var bass_names := {}
+		for n in bass:
+			bass_names[n[0]] = true
+		print("--- %s (%s): %d bass, %d melody, %d arpeggio notes" % [here.title, here.mode, bass.size(), tune.size(), arps.size()])
+		expect("every note belongs to the mode", wrong.is_empty(), str(wrong.slice(0, 3)))
+		expect("nothing grates against the bass", clashes.is_empty(), str(clashes.slice(0, 3)))
+		expect("the bass moves between two or three low notes", bass_names.size() >= 2 and bass_names.size() <= 3 and bass_names.keys().max() < 48, str(bass_names.keys()))
+		expect("a slow melody sits well above it", tune.size() >= 3 and tune.size() <= 20 and tune.all(func(n): return n[0] >= 55), str(tune.size()))
+		if here.arp > 0.0:
+			var wanted: float = 90.0 * drone.arp_bpm / 60.0 / 0.5 * 4.0 / 3.0
+			expect("the arpeggios run on the beat", absf(arps.size() - wanted) < wanted * 0.05, "%d of about %d" % [arps.size(), wanted])
+			expect("...and are heard, under the drone", heard[2] > 0.005 and heard[2] < heard[1] * 1.5, "drone %.3f, arpeggios %.3f" % [heard[1], heard[2]])
+		else:
+			expect("no arpeggios here", arps.is_empty() and heard[2] < 0.003, "%.4f" % heard[2])
+		expect("it is wide, and keeps moving from side to side", width > 0.3 and balances.max() - balances.min() > 0.15, "width %.2f, leans %.2f to %.2f" % [width, balances.min(), balances.max()])
+		expect("it is heard and does not clip", heard[1] > 0.02 and heard[0] < 1.0, "loudest %.2f, drone %.3f" % [heard[0], heard[1]])
+
+	drone.set_view("solar")
+	var synth: AudioStream = drone.drone
+	var index: int = drone.knob_names().find("I VCF HPF")
+	expect("every knob of the engine can be moved", drone.knob_names().size() == synth.get_param_count() and index >= 0, str(drone.knob_names().size()))
+	drone.set_knob("I VCF HPF", 0.2)
+	drone.glide_knob("I VCF HPF", 0.8, 4.0)
+	run(2.0)
+	var halfway: float = synth.get_param(index)
+	run(3.0)
+	expect("a knob glides where it is sent", absf(halfway - 0.5) < 0.05 and absf(synth.get_param(index) - 0.8) < 0.001, "%.2f then %.2f" % [halfway, synth.get_param(index)])
+	drone.sway_knob("I VCF HPF", 0.1, 4.0, "triangle")
+	var low := 1.0
+	var high := 0.0
+	for i in 20:
+		run(0.25)
+		low = minf(low, synth.get_param(index))
+		high = maxf(high, synth.get_param(index))
+	drone.sway_knob("I VCF HPF", 0.0)
+	var named := []
+	for view in drone.VIEWS:
+		for entry in drone.VIEWS[view].waves:
+			if not drone.knob_names().has(entry[1]) or not drone.WAVES.has(entry[2]):
+				named.append(entry)
+	expect("each view's waves name real knobs and shapes", named.is_empty(), str(named))
+	var out_of_range := []
+	for shape in drone.WAVES:
+		for i in 200:
+			var v: float = drone.wave(shape, i * 0.137, 3.0)
+			if absf(v) > 1.0001:
+				out_of_range.append([shape, v])
+	expect("every wave shape stays between -1 and 1", out_of_range.is_empty(), str(out_of_range.slice(0, 2)))
+	var drift: int = drone.knob_names().find("Drift")
+	drone.set_view("galaxy")
+	run(15.0)
+	var seen := {}
+	for i in 12:
+		run(1.0)
+		seen[snappedf(synth.get_param(drift), 0.01)] = true
+	expect("a view's own wave moves its knob", seen.size() > 3, str(seen.size()))
+	drone.set_view("solar")
+	run(15.0)
+	expect("...and sways, then rests again", low < 0.72 and high > 0.88 and absf(synth.get_param(index) - 0.8) < 0.001, "%.2f to %.2f" % [low, high])
+
+	drone.set_mode("lydian")
+	drone.set_home(41)
+	run(6.0)
+	notes.clear()
+	run(60.0)
+	var lydian: Array = music.MODES["lydian"]
+	var outside := notes.filter(func(n): return not lydian.has(posmod(n[0] - 41, 12)))
+	expect("a new mode and home note are followed", notes.size() >= 4 and outside.is_empty(), "%d notes, %d outside" % [notes.size(), outside.size()])
+	expect("...without touching the built-in views", drone.VIEWS["solar"].mode == "dorian" and drone.views["solar"].mode == "lydian")
+
+	var slides := []
+	drone.note_glided.connect(func(from, to, seconds, part): slides.append([from, to, seconds, part]))
+	drone.gliding = 1
+	drone.set_view("interstellar")
+	run(100.0)
+	var parts := {}
+	for s in slides:
+		parts[s[3]] = true
+	expect("bass and melody glide when asked to", parts.has("bass") and parts.has("melody"), str(slides.size()))
+	expect("every glide takes a second or more", slides.all(func(s): return s[2] >= 1.0), str(slides.map(func(s): return snappedf(s[2], 0.1)).slice(0, 4)))
+	drone.glide_length = 0.5
+	drone.pace = 4.0
+	slides.clear()
+	run(20.0)
+	expect("...even hurried", slides.size() > 0 and slides.all(func(s): return s[2] >= 1.0))
+	drone.pace = 1.0
+	drone.glide_length = 1.0
+	drone.gliding = 2
+	slides.clear()
+	run(80.0)
+	expect("no glides when turned off", slides.is_empty(), str(slides.size()))
+	drone.gliding = 0
+	slides.clear()
+	notes.clear()
+	for view in ["solar", "galaxy", "solar", "galaxy"]:
+		drone.set_view(view)
+		run(80.0)
+	var changes := notes.filter(func(n): return n[1] != "arp").size()
+	expect("left to the views, glides come and go", slides.size() > changes * 0.2 and slides.size() < changes * 0.9, "%d glides in %d changes" % [slides.size(), changes])
+	var bus := AudioServer.get_bus_index(drone.BUS)
+	var effect: AudioEffectPhaser = AudioServer.get_bus_effect(bus, 0)
+	expect("the phaser is on the drone's bus and follows the view", drone.drone_player.bus == drone.BUS and drone.arp_player.bus == drone.BUS and absf(effect.rate_hz - drone.views["galaxy"].phase) < 0.001, "%.3f Hz" % effect.rate_hz)
+	drone.phaser = false
+	run(0.2)
+	expect("...and can be switched off", not AudioServer.is_bus_effect_enabled(bus, 0))
+	drone.phaser = true
+
+	notes.clear()
+	drone.set_view("interstellar")
+	run(200.0)
+	var own := notes.filter(func(n): return n[1] == "bell").size()
+	expect("...but it does strike", own >= 1 and own <= 7, "%d in 200 s" % own)
+	bell_peak = 0.0
+	notes.clear()
+	drone.bells = false
+	drone.ring_bell()
+	run(2.0)
+	expect("the app can ring the bell, and it is heard", notes.filter(func(n): return n[1] == "bell").size() == 1 and bell_peak > 0.02, "%.3f" % bell_peak)
+	expect("the bell rings in its deep room", is_equal_approx(drone.bell.get_param(drone.knob_names().find("Reverb Mix")), 0.6))
+	drone.bells = true
+	var missing: Array = drone.WHOLE.filter(func(s): return not Array(drone.drone.get_preset_names()).has(s))
+	expect("the new ready-made sounds are built in", missing.is_empty(), str(missing))
+
+	drone.stop()
+	run(30.0)
+	var after := run(3.0)
+	expect("after stop it dies away", after[0] < 0.02, "%.4f" % after[0])
+
+	print("all passed" if failed == 0 else "%d FAILED" % failed)
+	quit(1 if failed else 0)
