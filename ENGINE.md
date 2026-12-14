@@ -428,6 +428,8 @@ drone.start()
 drone.set_view("interstellar")                 # "solar", "interstellar", "galaxy", "center"
 drone.set_mode("lydian")                       # this view in another mode, at once
 drone.set_home(41)                             # another key: the lowest home note
+drone.set_music("progression")                 # or "wandering", which it starts with
+drone.mode_changed.connect(func(mode): pass)   # the progression drifted to another mode; also drone.playing_mode()
 drone.set_knob("I VCF LPF", 0.6)               # any knob in section 8, by name, position 0..1
 drone.glide_knob("Reverb Mix", 0.8, 5.0)       # ...there over 5 seconds
 drone.sway_knob("II VCA Level", 0.2, 30.0, "triangle")   # ...or keep it moving: sine triangle rise fall square random
@@ -443,6 +445,14 @@ drone.note_started.connect(func(note, part): pass)       # for visuals
 - What each view plays, which knobs it moves, its phaser speed and how often it glides is the table `VIEWS` at the top of
   the script. The drone's own sound is `Deep swell`: `Slow swell` with the knobs in `DEEP_KNOBS`. `SPACE` is what is
   laid over any other ready-made sound to make it wide.
+- **Two kinds of music.** `"wandering"`: a few bass notes taking turns under an occasional melody note.
+  `"progression"`: chords in time (`tempo`, `chord_beats`), drawn at random, the root in the bass and the other notes
+  held above, each moving as little as it can, under a melody that walks the scale a step at a time. Every few chords
+  it drifts to another of the view's modes, starting on that mode's home chord.
+- **Adding chords:** write their names in a view's `chords` in `VIEWS`, under the mode they belong to, as if the home
+  note were D (they move with it). A name is a root (`C`, `F#`, `Bb`) and one of `QUALITIES`: nothing (major), `m`,
+  `dim`, `aug`, `sus2`, `sus4`, `7`, `m7`, `maj7`. The first one in a list is its home. A chord from outside the mode
+  is fine: the melody's scale bends to it.
 - The bell is its own synth, past the phaser. On its own it strikes rarely and never at the galactic centre; an app
   calls `ring_bell()` when something is selected, or `ring_bell(62)` to give different things their own notes. The
   signals name its part `"bell"`.

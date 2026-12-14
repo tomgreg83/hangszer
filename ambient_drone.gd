@@ -1,12 +1,14 @@
 extends Node
 ## A slow background drone for an app: a few low notes taking turns under a quiet, wandering melody, always in key.
 ## Add it as a node, call start(), then set_view() when the app changes what it is looking at. At the galactic centre
-## two soft arpeggios join in. It makes its own two synths: one for the drone, one for the arpeggios (the engine's
+## two soft arpeggios join in. That is its "wandering" music; set_music("progression") plays chords under a melody that
+## walks the scale a step at a time instead. It makes its own two synths: one for the drone, one for the arpeggios (the engine's
 ## knobs belong to a whole synth, and the arpeggios want a different sound). Needs the compiled SynthStream.
 ##
 ## Both arpeggios are timed by the second synth's beat clock, so they stay exactly in step with each other.
 
-signal note_started(midi_note: int, part: String)    # "bass", "melody", "arp" or "bell": for visuals
+signal note_started(midi_note: int, part: String)    # "bass", "chord", "melody", "arp" or "bell": for visuals
+signal mode_changed(mode: String)    # the progression has moved to another mode, so anything playing along can follow
 signal note_glided(from_note: int, to_note: int, seconds: float, part: String)    # a held note starts to slide
 
 const MusicState := preload("music_state.gd")    # beside this file, wherever the two are copied to
@@ -29,6 +31,12 @@ const DEEP_KNOBS := {
 	"LFO Speed": 0.136, "LFO VCF": 0.0833, "Chorus": 0.7, "Chorus Depth": 0.55, "Drift": 0.4, "Bass": 0.45,
 	"Pan I/II": 0.35, "Pan per note": 1.0, "Auto-Pan Depth": 0.5, "Reverb Mix": 0.4,
 }
+## What set_music() takes.
+const MUSIC := ["wandering", "progression"]
+## Chords are written by name as if the home note were D, and move with it. These are the qualities a name may end in.
+const QUALITIES := { "": [0, 4, 7], "m": [0, 3, 7], "dim": [0, 3, 6], "aug": [0, 4, 8], "sus2": [0, 2, 7],
+		"sus4": [0, 5, 7], "7": [0, 4, 7, 10], "m7": [0, 3, 7, 10], "maj7": [0, 4, 7, 11] }
+const NOTE_NAMES := ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 ## The shapes a knob can move in.
 const WAVES := ["sine", "triangle", "rise", "fall", "square", "random"]
 
@@ -36,25 +44,32 @@ const WAVES := ["sine", "triangle", "rise", "fall", "square", "random"]
 ## octaves of the Brilliance knob, `room` is added to Reverb Mix, `arp` is how loud the arpeggios are (0 to 1). `phase`
 ## is the phaser's sweeps a second, `bells` the seconds between bell strikes
 ## (0 for none), `glide` how likely a change of note is to slide, `glide_seconds` how long it takes.
+## For the progression: `tempo` in beats a minute, `chord_beats` how long a chord lasts, and `chords`, the modes this
+## place drifts between with the chords each draws from at random. The first chord of a list is its home.
 ## `waves` are knobs that keep moving while this view is up: [synth, knob, shape, how far, seconds for one swing].
 const VIEWS := {
 	"solar": { "title": "Solar system", "mode": "dorian", "bass": [0, -1, -4], "bass_seconds": 24.0, "gap": 7.0,
+			"tempo": 54.0, "chord_beats": 8, "chords": { "dorian": ["Dm", "G", "C"],
+					"mixolydian": ["D", "C", "G", "Am"], "ionian": ["D", "G", "A", "Bm"] },
 			"melody_from": 14, "melody_to": 23, "bright": 0.0, "room": 0.0, "arp": 0.0,
 			"phase": 0.08, "glide": 0.4, "glide_seconds": 1.8, "bells": 75.0,
 			"waves": [["drone", "I VCF LPF", "sine", 0.13, 14.0], ["drone", "II VCF LPF", "sine", 0.15, 23.0],
 					["drone", "II VCA Level", "sine", 0.25, 19.0], ["drone", "I VCF RES L", "sine", 0.08, 31.0]] },
 	"interstellar": { "title": "Interstellar", "mode": "lydian", "bass": [0, 1, -3], "bass_seconds": 30.0, "gap": 10.0,
+			"tempo": 50.0, "chord_beats": 8, "chords": { "lydian": ["D", "E", "C#m"], "ionian": ["D", "G", "A", "Bm"] },
 			"melody_from": 16, "melody_to": 27, "bright": 0.35, "room": 0.12, "arp": 0.0,
 			"phase": 0.05, "glide": 0.65, "glide_seconds": 2.6, "bells": 55.0,
 			"waves": [["drone", "I VCF LPF", "sine", 0.13, 26.0], ["drone", "II VCF LPF", "triangle", 0.14, 41.0],
 					["drone", "II VCA Level", "sine", 0.25, 33.0], ["drone", "II PWM Depth", "sine", 0.1, 19.0]] },
 	"galaxy": { "title": "Galaxy and beyond", "mode": "aeolian", "bass": [0, -2, -4], "bass_seconds": 34.0, "gap": 13.0,
+			"tempo": 46.0, "chord_beats": 8, "chords": { "aeolian": ["Dm", "Bb", "Gm", "Am"], "dorian": ["Dm", "G", "C"] },
 			"melody_from": 11, "melody_to": 21, "bright": -0.4, "room": 0.2, "arp": 0.0,
 			"phase": 0.035, "glide": 0.85, "glide_seconds": 4.0, "bells": 95.0,
 			"waves": [["drone", "I VCF LPF", "sine", 0.1, 47.0], ["drone", "II VCF LPF", "sine", 0.12, 71.0],
 					["drone", "II VCA Level", "sine", 0.25, 43.0], ["drone", "Drift", "random", 0.25, 11.0],
 					["drone", "Delay Mix", "triangle", 0.12, 53.0]] },
 	"center": { "title": "Galactic centre", "mode": "phrygian", "bass": [0, -2, 1], "bass_seconds": 20.0, "gap": 12.0,
+			"tempo": 76.0, "chord_beats": 16, "chords": { "phrygian": ["Dm", "Eb", "Cm"], "locrian": ["Ddim", "Eb", "Gm", "Cm"] },
 			"melody_from": 14, "melody_to": 21, "bright": 0.1, "room": 0.05, "arp": 1.0,
 			"phase": 0.14, "glide": 0.15, "glide_seconds": 1.2, "bells": 0.0,
 			"waves": [["drone", "I VCF LPF", "sine", 0.12, 11.0], ["drone", "II VCF LPF", "sine", 0.14, 17.0],
@@ -66,6 +81,7 @@ const BASS_ID := 1000
 const MELODY_ID := 2000
 const ARP_ID := 3000
 const BELL_ID := 4000
+const CHORD_ID := 5000
 ## The bell's deep room, laid over its sound.
 const BELL_ROOM := { "Reverb Mix": 0.6, "Reverb Decay": 0.72 }
 ## Ready-made sounds that are complete as they are: SPACE is not laid over them.
@@ -73,6 +89,8 @@ const WHOLE := ["Bright bell", "Temple bell", "Bright strings", "Sweep pad"]
 const ARP_STEP := 0.5                    # in beats
 const ARP_SHAPES := [[0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 1, 3, 2, 4, 3, 1], [0, 1, 2, 4, 3, 2, 4, 1]]
 
+@export_group("Music")
+@export_enum("wandering", "progression") var music := "wandering"
 @export_group("Key")
 ## MIDI note of the lowest home note. Every view shares it, so a change of view only moves a few notes. 38 = D2.
 @export var home_note := 38
@@ -84,12 +102,12 @@ const ARP_SHAPES := [[0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 1, 3, 2, 4, 3, 1], [0, 1, 
 @export_group("Sound")
 @export var drone_sound := DEEP
 @export var arp_sound := "Glass harp"
-@export var drone_db := -2.0
-@export var arp_db := -7.0
+@export var drone_db := -9.0
+@export var arp_db := -14.0
 @export var melody := true
 @export var bells := true
 @export var bell_sound := "Bright bell"
-@export var bell_db := -3.0
+@export var bell_db := -10.0
 @export_group("Glide")
 ## Whether a change of note slides from the old one.
 @export_enum("as the view likes", "always", "never") var gliding := 0
@@ -114,6 +132,7 @@ var bell: AudioStream                    # a third synth: the bell is rung by a 
 var bell_player: AudioStreamPlayer
 var bass_note := 0
 var melody_note := 0
+var chord_name := ""                     # the progression's chord now, "Dm" or "Bb": for a display
 
 var _random := RandomNumberGenerator.new()
 var _knob := {}                          # knob name -> its number
@@ -142,6 +161,16 @@ var _count_bell := 0
 var _count := 0
 var _arp_step := -1
 var _arp_shape := 0
+var _mode := "dorian"                    # the mode the progression is in
+var _chord := ""                         # its chord, as written in `chords`; "" before the first one
+var _tones := []                         # that chord's notes, in semitones above home, the root first
+var _beats_left := 0.0                   # of this chord
+var _since_home := 0
+var _mode_left := 0                      # chords until it may drift to another mode
+var _pad := []                           # the held chord notes: [note id, key struck, note now]
+var _degree := 0                         # where the walking melody is, in steps of the scale
+var _direction := 1
+var _count_pad := 0
 
 
 func _ready() -> void:
@@ -296,6 +325,10 @@ func start() -> void:
 	_moved = false
 	_slides.clear()
 	_arp_step = -1
+	_mode = views[view].mode
+	_restart_progression()
+	_beats_left = 0.0
+	_degree = views[view].melody_from + 3
 
 
 ## Lets every note die away. The players keep running so the tails are heard.
@@ -307,6 +340,7 @@ func stop() -> void:
 		drone.note_off(_bass_id)
 		_bass_id = 0
 	_end_melody()
+	_release_pad()
 	for held in _releases:
 		held[2].note_off(held[1])
 	_releases.clear()
@@ -318,6 +352,7 @@ func set_view(name: String) -> void:
 		return
 	view = name
 	_bass_index = -1
+	_mode = views[view].mode
 	_move_now()
 
 
@@ -327,7 +362,27 @@ func set_mode(mode: String, of_view := view) -> void:
 		return
 	views[of_view].mode = mode
 	if of_view == view:
+		_mode = mode
 		_move_now()
+
+
+## The mode being played now: the view's own, or wherever the progression has drifted.
+func playing_mode() -> String:
+	return _mode if music == "progression" else views[view].mode
+
+
+## "wandering" or "progression". What was playing lets go and the other starts at once.
+func set_music(name: String) -> void:
+	if not MUSIC.has(name) or name == music:
+		return
+	music = name
+	_release_pad()
+	_bass_index = -1
+	_mode = views[view].mode
+	_move_now()
+	_bass_left = 0.0
+	_beats_left = 0.0
+	mode_changed.emit(playing_mode())
 
 
 ## Changes the key: the lowest home note, as a MIDI number.
@@ -342,6 +397,15 @@ func _move_now() -> void:
 	_bass_left = minf(_bass_left, 1.5)
 	_end_melody()
 	_melody_left = 5.0 / pace
+	_restart_progression()
+
+
+## The next chord is the home one of the mode, shortly.
+func _restart_progression() -> void:
+	_chord = ""
+	chord_name = ""
+	_beats_left = minf(_beats_left, 1.5 * views[view].tempo * pace / 60.0)
+	_mode_left = _random.randi_range(4, 7)
 
 
 func _end_melody() -> void:
@@ -421,16 +485,25 @@ func advance(delta: float) -> void:
 		return
 
 	_move_slides(delta)
-	_bass_left -= delta
-	if _bass_left <= 0.0:
-		_next_bass()
 	if _melody_held > 0.0:
 		_melody_held -= delta
 		if _melody_held <= 0.0:
 			_end_melody()
-	_melody_left -= delta
-	if _melody_left <= 0.0:
-		_next_melody()
+	if music == "progression":
+		var beats: float = delta * views[view].tempo * pace / 60.0
+		_beats_left -= beats
+		if _beats_left <= 0.0:
+			_next_chord()
+		_melody_left -= beats
+		if _melody_left <= 0.0 and _chord != "":
+			_next_step()
+	else:
+		_bass_left -= delta
+		if _bass_left <= 0.0:
+			_next_bass()
+		_melody_left -= delta
+		if _melody_left <= 0.0:
+			_next_melody()
 	if bells and views[view].bells > 0.0:
 		_bell_left -= delta
 		if _bell_left <= 0.0:
@@ -492,6 +565,11 @@ func _next_bass() -> void:
 	_bass_index = (_bass_index + 1) % here.bass.size()
 	bass_note = MusicState.degree_to_note(home_note, here.mode, here.bass[_bass_index])
 	_bass_left = here.bass_seconds / pace
+	_move_bass()
+
+
+## Takes the held bass to `bass_note`: by sliding, or by striking a new one while the old one dies away.
+func _move_bass() -> void:
 	if _bass_id != 0 and gliding != 2 and (_moved or _will_glide()):    # a change of view is always swept into
 		_slide(_bass_id, _bass_key, bass_note, "bass")
 	else:
@@ -532,6 +610,11 @@ func _next_melody() -> void:
 	if not near.is_empty() and _random.randf() < 0.85:    # mostly small steps: that is what makes it a tune
 		choices = near
 	melody_note = choices[_random.randi() % choices.size()]
+	_strike_melody(_melody_left * 0.9)
+
+
+## Takes the melody to `melody_note`, to be held for `seconds`, or longer if it is going to slide on.
+func _strike_melody(seconds: float) -> void:
 	if _melody_open and gliding != 2:
 		_slide(_melody_id, _melody_key, melody_note, "melody")
 	else:
@@ -542,8 +625,168 @@ func _next_melody() -> void:
 		_slides.erase(_melody_id)
 		drone.note_on(_melody_id, melody_note, 0.55)
 	_melody_open = _will_glide()
-	_melody_held = INF if _melody_open else _melody_left * 0.9
+	_melody_held = INF if _melody_open else seconds
 	note_started.emit(melody_note, "melody")
+
+
+# The progression: each chord's root in the bass, its other notes held above, each moving as little as it can to the
+# next chord, and a melody that goes up and down the scale one step at a time.
+
+## The chords of a mode: this view's own, or another view's if this one never goes there.
+func _chords_in(mode: String) -> Array:
+	if views[view].chords.has(mode):
+		return views[view].chords[mode]
+	for other in views.values():
+		if other.chords.has(mode):
+			return other.chords[mode]
+	return ["Dm", "G", "C"]    # "chromatic" has no chords of its own
+
+
+## A chord name as [semitones above the home note, the intervals of its quality].
+static func read_chord(name: String) -> Array:
+	var root: int = { "C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11 }[name[0]]
+	var length := 1
+	if name.length() > 1 and name[1] in ["#", "b"]:
+		root += 1 if name[1] == "#" else -1
+		length = 2
+	return [posmod(root - 2, 12), QUALITIES[name.substr(length)]]
+
+
+func _next_chord() -> void:
+	var here: Dictionary = views[view]
+	var starting := _chord == ""
+	_mode_left -= 1
+	if _mode_left <= 0 and not starting:    # drift to another of this place's modes, arriving on its home chord
+		var others: Array = here.chords.keys().filter(func(m): return m != _mode)
+		if not others.is_empty():
+			_mode = others[_random.randi() % others.size()]
+			starting = true
+			mode_changed.emit(_mode)
+		_mode_left = _random.randi_range(4, 7)
+	var pool := _chords_in(_mode)
+	if starting or (_since_home >= 3 and _chord != pool[0]):
+		_chord = pool[0]
+	else:
+		var others := pool.filter(func(c): return c != _chord)
+		_chord = others[_random.randi() % others.size()]
+	_since_home = 0 if _chord == pool[0] else _since_home + 1
+	_beats_left = here.chord_beats
+	_melody_left = 0.0    # the melody lands with the chord
+
+	var read := read_chord(_chord)
+	var root: int = read[0]
+	_tones = read[1].map(func(step): return posmod(root + step, 12))
+	chord_name = NOTE_NAMES[posmod(home_note + root, 12)] + _chord.substr(2 if _chord.length() > 1 and _chord[1] in ["#", "b"] else 1)
+	bass_note = home_note + (root if root <= 7 else root - 12)
+	_move_bass()
+
+	var above: Array = []
+	for step in read[1].slice(1):
+		above.append(posmod(home_note + root + (0 if step == 6 else step), 12))    # never a tritone over the bass
+	while _pad.size() > above.size():
+		var gone: Array = _pad.pop_back()
+		_releases.append([1.0 / pace, gone[0], drone])
+	var from := []
+	for i in above.size():
+		from.append(_pad[i][2] if i < _pad.size() else home_note + 14 + 4 * i)
+	var notes: Array = _lead(from, above)[1]
+	for i in notes.size():
+		_move_pad(i, notes[i])
+	_moved = false
+
+
+## Which of the pitches (0 = C) each held note should take, and in which octave, to move the least altogether.
+## Returns [semitones moved, the new notes].
+func _lead(from: Array, pitches: Array) -> Array:
+	var best := [INF, []]
+	for pitch in pitches:
+		var note := 0
+		for candidate in range(home_note + 10, home_note + 27):
+			if candidate % 12 == pitch and (note == 0 or absi(candidate - from[0]) < absi(note - from[0])):
+				note = candidate
+		var rest := pitches.duplicate()
+		rest.erase(pitch)
+		var then := _lead(from.slice(1), rest) if not rest.is_empty() else [0, []]
+		if absi(note - from[0]) + then[0] < best[0]:
+			best = [absi(note - from[0]) + then[0], [note] + then[1]]
+	return best
+
+
+func _move_pad(i: int, note: int) -> void:
+	if i < _pad.size() and _pad[i][2] == note:
+		return    # a note both chords share is left to ring
+	if i < _pad.size() and gliding != 2 and (_moved or _will_glide()):
+		_slide(_pad[i][0], _pad[i][1], note, "chord")
+		_pad[i][2] = note
+	else:
+		if i < _pad.size():
+			_releases.append([3.5 / pace, _pad[i][0], drone])
+		_count_pad += 1
+		var id := CHORD_ID + _count_pad % 12
+		_slides.erase(id)
+		drone.note_on(id, note, 0.45)
+		if i < _pad.size():
+			_pad[i] = [id, note, note]
+		else:
+			_pad.append([id, note, note])
+	note_started.emit(note, "chord")
+
+
+func _release_pad() -> void:
+	for held in _pad:
+		drone.note_off(held[0])
+	_pad.clear()
+
+
+## The scale under the chord: the mode's, with a step moved to meet any chord note that is not in it.
+func _scale() -> Array:
+	var steps: Array = MusicState.MODES["dorian" if _mode == "chromatic" else _mode].duplicate()
+	for tone in _tones:
+		if not steps.has(tone):
+			for i in range(1, steps.size()):
+				if absi(steps[i] - tone) == 1 and not _tones.has(steps[i]):
+					steps[i] = tone
+					break
+	return steps
+
+
+func _step_note(steps: Array, degree: int) -> int:
+	return home_note + floori(degree / 7.0) * 12 + steps[posmod(degree, 7)]
+
+
+## The melody's next note: on a new chord the nearest note of it, otherwise the next step of the scale.
+func _next_step() -> void:
+	var here: Dictionary = views[view]
+	var into: float = here.chord_beats - _beats_left
+	var landing := into < 0.5
+	if not melody or (not landing and _random.randf() < 0.1):    # a breath
+		_end_melody()
+		_melody_left = minf(2.0, _beats_left)
+		return
+	var steps := _scale()
+	_degree = clampi(_degree, here.melody_from, here.melody_to)
+	if _degree >= here.melody_to:
+		_direction = -1
+	elif _degree <= here.melody_from:
+		_direction = 1
+	elif not landing and _random.randf() < 0.15:
+		_direction = -_direction
+	if landing:
+		for move in [_direction, 0, -_direction, 2 * _direction, -2 * _direction]:
+			if _tones.has(posmod(_step_note(steps, _degree + move) - home_note, 12)):
+				_degree += move
+				break
+	else:
+		_degree += _direction
+	var note := _step_note(steps, _degree)
+	var beats := 1.0 if int(roundf(into)) % 2 == 1 or not _fits(note) else 2.0 if _random.randf() < 0.65 else 4.0
+	_melody_left = minf(beats, _beats_left)
+	var seconds: float = _melody_left * 60.0 / (here.tempo * pace) * 0.95
+	if note == melody_note and _melody_id != 0:
+		_melody_held = INF if _melody_open else seconds
+		return
+	melody_note = note
+	_strike_melody(seconds)
 
 
 ## Call this when something is selected in the app: one bell strike in a deep room. With no key, one that sits well over
@@ -553,7 +796,7 @@ func ring_bell(key := 0) -> void:
 	if key == 0:
 		var choices: Array[int] = []
 		for degree in range(0, 9):
-			var note := MusicState.degree_to_note(home_note, views[view].mode, degree)
+			var note := MusicState.degree_to_note(home_note, playing_mode(), degree)
 			if bass_note == 0 or _fits(note):
 				choices.append(note)
 		key = choices[_random.randi() % choices.size()]
@@ -568,6 +811,14 @@ func ring_bell(key := 0) -> void:
 
 ## The chord on the current bass note, spread upwards from the middle of the keyboard.
 func _arp_notes() -> Array[int]:
+	if music == "progression" and _tones.size() > 2:    # the same spread, of the chord's own notes
+		var third: int = posmod(_tones[1] - _tones[0], 12)
+		var fifth: int = posmod(_tones[2] - _tones[0], 12)
+		if fifth == 6:
+			fifth = third
+		var low := bass_note + 12
+		var spread: Array[int] = [low, low + fifth, low + 12, low + 12 + third, low + 12 + fifth]
+		return spread
 	var mode: String = views[view].mode
 	var root: int = views[view].bass[maxi(_bass_index, 0)]
 	var notes: Array[int] = []

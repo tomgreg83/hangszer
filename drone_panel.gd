@@ -12,6 +12,8 @@ var state: Node                          # the shared MusicState, so the drone a
 
 var _note_now: Button
 var _now: Label
+var _music: OptionButton
+var _chord: Label
 var _knob: OptionButton
 var _depth: HSlider
 var _shape: OptionButton
@@ -27,9 +29,12 @@ func _ready() -> void:
 		button.toggle_mode = true
 		button.button_group = group
 		button.button_pressed = view_name == drone.view
+	_label(top, "Music")
+	_music = _option(top, ["Wandering", "Progression"], drone.MUSIC.find(drone.music), _set_music)
 	_note_now = _button(top, "Play a note now", func(): drone.note_now())
 	_button(top, "Ring the bell", func(): drone.ring_bell())
 	_now = _label(top, "")
+	_chord = _label(top, "")
 	drone.note_started.connect(_on_note)
 
 	var grid := GridContainer.new()
@@ -73,12 +78,19 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	_note_now.disabled = not drone.playing    # there is nothing to add a note to
+	var chord: String = drone.chord_name
+	_chord.text = "%s, %s" % [chord, drone.playing_mode().capitalize()] if drone.playing and chord != "" else ""
 
 
 func _show_view(view_name: String) -> void:
 	drone.set_view(view_name)
-	state.mode = drone.views[view_name].mode
+	state.mode = drone.playing_mode()
 	wants_drone.emit()
+
+
+func _set_music(i: int) -> void:
+	drone.set_music(drone.MUSIC[i])
+	wants_drone.emit()                       # picking one should be heard
 
 
 func _set_home(i: int) -> void:
@@ -100,7 +112,7 @@ func _apply_sway() -> void:
 
 
 func _on_note(note: int, part: String) -> void:
-	if part != "arp":
+	if part != "arp" and part != "chord":    # the chord has a label of its own
 		_now.text = "%s: %s%d" % [part.capitalize(), NOTE_NAMES[note % 12], floori(note / 12.0) - 1]
 
 

@@ -220,6 +220,66 @@ func _init() -> void:
 	var missing: Array = drone.WHOLE.filter(func(s): return not Array(drone.drone.get_preset_names()).has(s))
 	expect("the new ready-made sounds are built in", missing.is_empty(), str(missing))
 
+	# The progression: chords drawn at random under a melody that walks the scale.
+	var chords: GDScript = load("res://ambient_drone.gd")
+	var unread := []
+	for view in drone.VIEWS:
+		for mode in drone.VIEWS[view].chords:
+			if not music.MODES.has(mode) or drone.VIEWS[view].chords[mode].any(func(c): return chords.read_chord(c).size() != 2):
+				unread.append([view, mode])
+	expect("every chord listed can be read", unread.is_empty(), str(unread))
+
+	var seen_chords := {}
+	var seen_modes := {}
+	var tunes := []                          # [note, semitones above the note before], within a stretch of one view
+	var last := [0]
+	var bad := []
+	var thin := []
+	var follow := []
+	drone.mode_changed.connect(func(mode): follow.append(mode))
+	drone.note_started.connect(func(note, part):
+		if part == "melody":
+			if last[0] != 0:
+				tunes.append(absi(note - last[0]))
+			last[0] = note)
+	drone.set_home(38)
+	drone.set_view("solar")
+	drone.set_mode("dorian")
+	drone.set_music("progression")
+	var started := notes.size()
+	run(0.5)
+	expect("picking the progression is heard at once", notes.slice(started).any(func(n): return n[1] == "bass") and drone.chord_name == "Dm", drone.chord_name)
+	for view in drone.VIEWS:
+		drone.set_view(view)
+		run(4.0)
+		last[0] = 0
+		for i in 150:
+			var heard := run(2.0)
+			seen_chords["%s %s" % [view, drone.chord_name]] = true
+			seen_modes[drone.playing_mode()] = true
+			if drone._pad.size() < 2:
+				thin.append([view, drone.chord_name])
+			if heard[0] >= 1.0:
+				bad.append([view, heard[0]])
+	var per_view := {}
+	for entry in seen_chords:
+		per_view[entry.get_slice(" ", 0)] = per_view.get(entry.get_slice(" ", 0), 0) + 1
+	expect("each view draws on several chords", per_view.values().all(func(n): return n >= 5), str(per_view))
+	expect("...and drifts between all seven modes", seen_modes.size() == 7, str(seen_modes.keys()))
+	expect("...telling whatever plays along", follow.size() >= 7, str(follow.size()))
+	expect("chord notes are held above the bass", thin.is_empty(), str(thin.slice(0, 3)))
+	expect("it does not clip", bad.is_empty(), str(bad.slice(0, 3)))
+	var steps := tunes.filter(func(n): return n <= 2).size()
+	expect("the melody walks by step", tunes.size() > 100 and steps > tunes.size() * 0.95 and tunes.max() <= 4, "%d of %d, widest %d" % [steps, tunes.size(), tunes.max()])
+	drone.set_home(41)
+	drone.set_view("solar")
+	run(20.0)
+	expect("chords move with the home note", drone.chord_name.substr(0, 1) not in ["D"] and drone.chord_name != "", drone.chord_name)
+	drone.set_home(38)
+	drone.set_music("wandering")
+	run(20.0)
+	expect("wandering lets the chords go", drone._pad.is_empty() and drone.chord_name == "")
+
 	drone.stop()
 	run(30.0)
 	var after := run(3.0)

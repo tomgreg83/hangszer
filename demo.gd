@@ -57,6 +57,7 @@ func _ready() -> void:
 		_synth_panel.drone = _drone
 		_synth_panel.state = state
 		state.changed.connect(_drone_follows)
+		_drone.mode_changed.connect(func(mode): state.mode = mode)    # ...and the keys change mode with the drone
 		layer.add_child(_synth_panel)
 		_synth_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 8)
 		_synth_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -134,7 +135,7 @@ func _add_button(parent: Control, node_name: String, action: Callable) -> Button
 
 ## The drone changes mode with the keys, so that playing along stays in key.
 func _drone_follows() -> void:
-	if _drone.views[_drone.view].mode != state.mode:
+	if _drone.playing_mode() != state.mode:
 		_drone.set_mode(state.mode)
 
 
