@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the plug-in for the system it runs on (Mac, Windows with MinGW, or Linux) and tests it, without opening a
+# Builds the plug-in for the system it runs on (Mac, Windows or Linux) and tests it, without opening a
 # window. With "install", also copies it to where a host looks for it.
 #   sh plugin/build.sh           sh plugin/build.sh install
 set -e
@@ -27,8 +27,16 @@ Linux)
 	cp plugin/fonts/OFL.txt bin/HangszerSynth-Michroma-OFL.txt
 	TARGET="$HOME/.clap" ;;
 MINGW* | MSYS* | CYGWIN*)
-	CXX=g++
-	FLAGS="$FLAGS -static"    # no extra files needed beside the plug-in
+	# Clang with Microsoft's libraries: their math is far quicker than MinGW's, which the synth leans on for every
+	# sample. MinGW's g++ still works where there is no clang. Either way nothing extra is needed beside the plug-in.
+	if command -v clang++ >/dev/null; then
+		CXX=clang++
+		FLAGS="$FLAGS -fms-runtime-lib=static -D_CRT_SECURE_NO_WARNINGS"
+	else
+		CXX=g++
+		FLAGS="$FLAGS -static"
+	fi
+	echo "compiler: $($CXX --version | head -1)"
 	OUT=bin/HangszerSynth.clap
 	PLUGIN=$OUT
 	$CXX $FLAGS -shared plugin/hangszer_clap.cpp plugin/panel_win.cpp -lgdi32 -luser32 -o "$PLUGIN"

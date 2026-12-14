@@ -43,6 +43,7 @@ jobs:
             echo "::error::stopped with code $code"
             exit 1
           }
+          grep -E "compiler:|processor core" build.log | sed 's/^/::notice::/'    # readable without a sign-in too
       - name: Build the Godot library
         shell: bash
         run: scons -j4
