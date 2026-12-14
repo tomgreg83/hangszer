@@ -18,7 +18,7 @@ then all notes together:
 
 ## 2. The elements
 
-- **Voices.** 16 notes can sound at once. A 17th takes over the oldest. Unison gives one key up to 8 voices.
+- **Voices.** 16 notes can sound at once. A 17th takes over a fading one first, and a held key only when nothing else is left. Unison gives one key up to 8 voices.
 - **Two layers.** Every note is two complete sounds on top of each other, each with its own sources, filters and
   envelopes. Layer 2 can be detuned, and either layer moved by octaves or a fifth.
 - **VCO.** Saw and triangle, square (its width is "PW", which PWM moves on its own), noise, and a

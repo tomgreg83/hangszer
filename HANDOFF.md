@@ -15,13 +15,13 @@ Rewritten 2026-12-14 for a fresh session. Keep it current: change what is out of
 - Before that: the noise heard with several keys held is fixed (commit `65110f6`, pushed). He judged the rendered clips **clean**, and then tried it live: **clean**.
 - What it was: the limiter pushed the volume down in instant steps as a chord started. Now `HEADROOM` in `synth.h` keeps ordinary chords away from it, and it eases down when very big ones reach it. **Do not add look-ahead:** he wants latency as low as possible.
 - **It cost loudness:** every sound is **6 dB quieter**. The Godot drone's three levels are now **7 dB lower** than after that change, because its phaser clipped at the output (his yes, 2026-12-14). He has been told it is quieter. The plug-in's Volume knob reaches +6 dB.
-- The Godot library is built from the current code. The **installed plug-in is from `65110f6`**, without the held-note fix. All headless tests passed: plug-in 190, demo 75, drone 63, instrument 18, music 27. Those tests measure the synths before Godot's bus, so they cannot see what the phaser adds: check output levels with an `AudioEffectCapture` on Master.
+- The Godot library and the plug-in installed on this Mac are built from the current code. All headless tests passed: plug-in 190, demo 75, drone 63, instrument 18, music 27. Those tests measure the synths before Godot's bus, so they cannot see what the phaser adds: check output levels with an `AudioEffectCapture` on Master.
 - **Not checked:** GitHub's Windows and Linux builds since `978fcb9` (no `gh` on this Mac).
 
 ## Roadmap (his open items, none started unless said)
 1. **The drone was too repetitive and boring** (2026-12-13). Built 2026-12-14, **not judged by ear yet**: a second kind of music beside the old "wandering" one (kept as it was), picked on the Drone settings tab: **Progression** (random chords per view in all seven modes, stepwise melody). **He will give more chords**: add them by name in `VIEWS` (ENGINE.md section 11). Clips: `bin/listen/progression/` (recorded turned down, so they are clean). The drone's clipping through its phaser is fixed by the lower levels (peaks now under 0.7). **Later, when he sends them:** his own MIDI files, simplified and slowed, played by the drone as a further choice; do not fetch any before then. Public-domain candidates, if wanted: Satie Gymnopédie 1, Bach Prelude in C and Air, on Mutopia (check each file's licence).
 2. **Tinny, metallic sound in the Godot app.** One cause fixed (computer keys and clicks hit at full force; now 0.75): he says maybe better, not sure, not gone. Suspects, not proven: the plain reverb (every sound but Temple bell; only 2 of its 8 echoes move, where the Cloud he liked has 16 drifting) and the drone's phaser. Cloud is on the Effects tab.
-3. **A held note being taken** when all 16 voices are busy: fixed 2026-12-14 (fading voices go first). The installed plug-in does not have it yet: `sh plugin/build.sh install`.
+3. **A held note being taken** when all 16 voices are busy: fixed 2026-12-14 (fading voices go first). The installed plug-in has it.
 4. **Save button** at the top of the plug-in that keeps the knobs as his own sound and lists it. Parked: he said leave it if Bitwig's own preset saving works (it should; not checked in Bitwig). Automatic names are simple, typing a name is fiddly in a hand-drawn panel. The Godot demo has a one-slot Save.
 5. **Tempo control** for the arpeggio in the Godot app (fixed at 120; offered, not answered).
 6. **Full screen** in the Godot app: not confirmed by him. In-editor play was switched off for this project so that it opens in its own window.
@@ -108,6 +108,8 @@ Tools in `thirdparty/` (git-ignored): godot-cpp `godot-4.5-stable` (runs in Godo
 Yamaha's owner's manual is in `thirdparty/reference/cs80/` (copyrighted, never commit). Signal diagram p. 41, filter and envelope p. 33-35, factory patch charts p. 28-30, ring modulator p. 13-14 and 37, time ranges p. 49. No circuit values or filter frequencies, so sound is judged by ear.
 
 ## Where this is going
+**`PHYSIS.md`** is the handoff for the session that plugs GT83 into the app. Keep it current with `ambient_drone.gd`.
+
 **The goal:** GT83 in **Physis**, his VR-first astronomy app based on real science (Godot, GDScript, on GitHub, on his Windows PC, not on this Mac: **do not download or touch it until he says**). Layers of star and galaxy data drive the engine's knobs and notes; the ambient drone is the first piece built for it. He calls it an artistic experiment to refine as we go, and says it will definitely use pitch bend.
 
 Suggested steps, **none agreed yet**:
