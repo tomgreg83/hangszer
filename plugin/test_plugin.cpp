@@ -9,10 +9,11 @@
 #undef near
 #undef far
 #undef small
-// The two calls this test needs, under the names the other systems use.
+// The calls this test needs, under the names the other systems use.
 static void *dlopen(const char *path, int) { return LoadLibraryA(path); }
 static void *dlsym(void *library, const char *name) { return reinterpret_cast<void *>(GetProcAddress(static_cast<HMODULE>(library), name)); }
 static const char *dlerror() { return "the library could not be loaded"; }
+static int dlclose(void *library) { return FreeLibrary(static_cast<HMODULE>(library)) ? 0 : 1; }
 static const int RTLD_NOW = 0;
 #else
 #include <dlfcn.h>
@@ -45,7 +46,7 @@ union Event {
 static std::vector<Event> events;
 static uint32_t event_count(const clap_input_events_t *) { return events.size(); }
 static const clap_event_header_t *event_get(const clap_input_events_t *, uint32_t i) { return &events[i].header; }
-static const clap_input_events_t IN = { nullptr, event_count, event_get };
+static const clap_input_events_t INCOMING = { nullptr, event_count, event_get };    // not "IN": Windows takes that word
 
 static void note(uint16_t type, int key, uint32_t time = 0, double velocity = 1.0) {
 	Event e = {};
@@ -112,7 +113,7 @@ static std::vector<float> run(const clap_plugin_t *plugin, double seconds) {
 	block.frames_count = frames;
 	block.audio_outputs = &out;
 	block.audio_outputs_count = 1;
-	block.in_events = &IN;
+	block.in_events = &INCOMING;
 	block.transport = song;
 	plugin->process(plugin, &block);
 	events.clear();
