@@ -47,9 +47,39 @@ struct Filter {
 	}
 };
 
+// A safety for very big chords, with no latency. The volume eases down over a few milliseconds (an instant step is
+// heard as noise), holds still, and lets go slowly. Ordinary chords never reach it: see HEADROOM.
+struct Limiter {
+	float gain = 1.0f, target = 1.0f;
+	int held = 0;
+
+	void next(float &l, float &r, float ceiling, float rate) {
+		const float most = std::fmax(std::fabs(l), std::fabs(r));
+		const float fits = most > ceiling ? ceiling / most : 1.0f;
+		if (most == 0.0f) {    // silence: the next sound starts at full level
+			gain = target = 1.0f;
+			held = 0;
+		} else if (fits < target) {
+			target = fits;
+			held = static_cast<int>(0.5f * rate);
+		} else if (held > 0) {
+			held--;
+		} else {
+			target += (1.0f - target) / (2.0f * rate);
+		}
+		gain += (target - gain) / (0.004f * rate);
+		if (most * gain > 0.98f) {    // the last resort, for a huge chord: a step is still better than clipping
+			gain = 0.98f / most;
+		}
+		l *= gain;
+		r *= gain;
+	}
+};
+
 class Synth {
 public:
 	static constexpr int VOICES = 16;
+	static constexpr float HEADROOM = 0.15f;    // how loud one note is in the mix: low enough for chords to add up
 
 	Synth() {
 		for (int i = 0; i < PARAM_COUNT; i++) {
@@ -359,7 +389,8 @@ public:
 		expression = expression_to = 1.0f;
 		trem_phase = lfo_phase = 0.0f;
 		tone[0] = tone[1] = Tone();
-		loudest = swell = copy[0] = copy[1] = side_low[0] = side_low[1] = pan_phase = 0.0f;
+		mix_limiter = out_limiter = Limiter();
+		copy[0] = copy[1] = side_low[0] = side_low[1] = pan_phase = 0.0f;
 		played = ring_rising = false;
 		ring_level = ring_phase = 0.0f;
 	}
@@ -405,8 +436,8 @@ public:
 			both[0] *= rung;
 			both[1] *= rung;
 		}
-		both[0] *= 0.3f;
-		both[1] *= 0.3f;
+		both[0] *= HEADROOM;
+		both[1] *= HEADROOM;
 		shape(both);
 		chorus(both, left, right);
 		if (value[TREMOLO] > 0.0f) {
@@ -423,11 +454,7 @@ public:
 		right = std::fabs(right) < 1e-9f ? 0.0f : right;
 		if (value[ECHO] > 0.0f || value[REVERB] > 0.0f) {
 			// Echo and reverb add up: turned down when that gets too loud, rather than clipped.
-			swell = std::fmax(std::fmax(std::fabs(left), std::fabs(right)), swell * let_go);
-			if (swell > 0.95f) {
-				left *= 0.95f / swell;
-				right *= 0.95f / swell;
-			}
+			out_limiter.next(left, right, 0.95f, sample_rate);
 		}
 		left *= gain;
 		right *= gain;
@@ -520,10 +547,11 @@ private:
 		float offset = 0.0f, bass = 0.0f, lows = 0.0f, highs = 0.0f;
 	};
 	Tone tone[2];
-	float loudest = 0.0f, swell = 0.0f, copy[2] = {}, pan_phase = 0.0f;
+	float copy[2] = {}, pan_phase = 0.0f;
+	Limiter mix_limiter, out_limiter;
 	float bass_step = 0.0f, bass_gain = 0.0f;
 	float drive_push = 0.2f, drive_lean = 0.0f, drive_rest = 0.0f, drive_scale = 1.0f;
-	float offset_step = 0.0f, lows_step = 0.0f, highs_step = 0.0f, copy_step = 0.0f, let_go = 0.0f;
+	float offset_step = 0.0f, lows_step = 0.0f, highs_step = 0.0f, copy_step = 0.0f;
 	bool ring_rising = false;
 	float ring_level = 0.0f, ring_phase = 0.0f, ring_fall_step = 0.0f;
 	float decay_step[LAYERS] = {}, release_step[LAYERS] = {}, settle_step[LAYERS] = {}, fall_step[LAYERS] = {};
@@ -674,7 +702,6 @@ private:
 		bass_step = smoothing_for(180.0f, sample_rate);
 		bass_gain = std::pow(10.0f, value[BASS] * 12.0f / 20.0f) - 1.0f;    // up to 12 dB more
 		copy_step = smoothing_for(9000.0f, sample_rate);
-		let_go = std::exp(-1.0f / (0.25f * sample_rate));
 		cut_step = step(0.04f);
 		gain = value[MASTER_GAIN] <= PARAMS[MASTER_GAIN].min + 0.01f ? 0.0f : std::pow(10.0f, value[MASTER_GAIN] / 20.0f);
 		for (int l = 0; l < LAYERS; l++) {
@@ -935,13 +962,10 @@ private:
 	// The whole mix before the effects: no standing offset, more bass, fuller lows and softer highs, and a limiter that
 	// turns loud chords down instead of bending their shape, which would add sour tones between the notes.
 	void shape(float (&both)[2]) {
-		float most = 0.0f;
-		bool quiet = true;
 		for (int side = 0; side < 2; side++) {
 			Tone &t = tone[side];
 			float x = both[side];
 			const bool silent = x == 0.0f;
-			quiet = quiet && silent;
 			t.offset += (x - t.offset) * offset_step;
 			x -= t.offset;
 			if (value[BASS] > 0.0f) {
@@ -960,14 +984,8 @@ private:
 				}
 			}
 			both[side] = x;
-			most = std::fmax(most, std::fabs(x));
 		}
-		loudest = std::fmax(most, loudest * let_go);
-		loudest = quiet && loudest < 1e-5f ? 0.0f : loudest;
-		if (loudest > 0.9f) {
-			both[0] *= 0.9f / loudest;
-			both[1] *= 0.9f / loudest;
-		}
+		mix_limiter.next(both[0], both[1], 0.9f, sample_rate);
 	}
 
 	// A copy of the sound, a few milliseconds late, with the delay swaying differently left and right.

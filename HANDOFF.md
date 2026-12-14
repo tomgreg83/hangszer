@@ -31,12 +31,13 @@ Rewritten 2026-12-13 for a fresh session. Keep it current: change what is out of
 - Ways back (git-ignored): the `bin/before-*/` folders, one per stretch of work, and `bin/before-history-clean.bundle`.
 
 ## Roadmap (his open items, none started unless said)
-1. **Glitch noise with several keys held (important, 2026-12-13).** With about 3 or more keys down, at certain times, a low-quality unwanted noise comes in; "pretty bad". Heard in the Godot app, and he thinks in Bitwig too, which would put it in the engine. Cause unknown and not investigated. First reproduce it headlessly (chords on several sounds, look for clipping, clicks and limiter pumping) and time one audio block to rule dropouts in or out.
+1. **Noise with several keys held: fixed 2026-12-14**, confirmed by his ear on clips, not yet live. It was the limiter pushing the volume down in instant steps as a chord started. Now `HEADROOM` in `synth.h` keeps ordinary chords away from it, and it eases down when very big ones reach it. Do not add look-ahead: he wants **latency** (his word for it) as low as possible. Seen on the way, not fixed: `pick()` takes the oldest voice even if its key is still held.
 2. **Tinny, metallic sound in the Godot app.** One cause fixed (computer keys and clicks hit at full force; now 0.75): he says maybe better, not sure, not gone. Suspects, not proven: the plain reverb (every sound but Temple bell; only 2 of its 8 echoes move, where the Cloud he liked has 16 drifting) and the drone's phaser. Cloud is on the Effects tab.
-3. **Save button** at the top of the plug-in that keeps the knobs as his own sound and lists it. Parked: he said leave it if Bitwig's own preset saving works (it should; not checked in Bitwig). Automatic names are simple, typing a name is fiddly in a hand-drawn panel. The Godot demo has a one-slot Save.
-4. **Tempo control** for the arpeggio in the Godot app (fixed at 120; offered, not answered).
-5. **Full screen** in the Godot app: not confirmed by him. In-editor play was switched off for this project so that it opens in its own window.
-6. **VR instrument, needs planning with him first:** controllers moving in 3D play it and shape every setting, instead of knobs. Separate from the astronomy app. Do not build it unasked.
+3. **The drone is too repetitive and boring** (2026-12-13; a good baseline, he knows it needs work). Wanted: melody that walks slowly **up and down the scale** (stepwise motion) instead of jumping between a few far-apart notes, and a **chord progression**, which he says should definitely be built in.
+4. **Save button** at the top of the plug-in that keeps the knobs as his own sound and lists it. Parked: he said leave it if Bitwig's own preset saving works (it should; not checked in Bitwig). Automatic names are simple, typing a name is fiddly in a hand-drawn panel. The Godot demo has a one-slot Save.
+5. **Tempo control** for the arpeggio in the Godot app (fixed at 120; offered, not answered).
+6. **Full screen** in the Godot app: not confirmed by him. In-editor play was switched off for this project so that it opens in its own window.
+7. **VR instrument, needs planning with him first:** controllers moving in 3D play it and shape every setting, instead of knobs. Separate from the astronomy app. Do not build it unasked.
 
 ## Who this is for
 Tamas is an art director and graphic designer with some coding knowledge, new to music programming.

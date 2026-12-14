@@ -84,12 +84,12 @@ const ARP_SHAPES := [[0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 1, 3, 2, 4, 3, 1], [0, 1, 
 @export_group("Sound")
 @export var drone_sound := DEEP
 @export var arp_sound := "Glass harp"
-@export var drone_db := -5.0
-@export var arp_db := -10.0
+@export var drone_db := -2.0
+@export var arp_db := -7.0
 @export var melody := true
 @export var bells := true
 @export var bell_sound := "Bright bell"
-@export var bell_db := -6.0
+@export var bell_db := -3.0
 @export_group("Glide")
 ## Whether a change of note slides from the old one.
 @export_enum("as the view likes", "always", "never") var gliding := 0

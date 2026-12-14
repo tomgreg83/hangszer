@@ -40,7 +40,9 @@ then all notes together:
   an app sets the tempo.
 - **Arpeggiator.** With it on, held keys play one at a time in step with the clock: up, down, up-down, as played or
   random, over 1 to 4 octaves. In a playing DAW its steps fall on the song's beats; otherwise they start with your key.
-- **Limiter.** Loud chords are turned down, not distorted.
+- **Headroom and limiter.** Notes are mixed quietly enough that ordinary chords simply add up and nothing turns them
+  down. Very big chords meet a limiter with no latency: it eases down over a few milliseconds, holds for half a second
+  and lets go over about two. A volume that jumps, or moves with the beating of a chord, is heard as noise.
 - **Ring modulator.** Multiplies everything by a sine: metallic, bell-like, alien. Its speed can climb and fall.
 - **Portamento.** A new note slides in from the one before.
 - **Chorus, tremolo, delay, reverb.** Most of the width. The chorus is two late copies whose delay sways in opposite

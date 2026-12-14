@@ -566,13 +566,13 @@ int main(int argc, char **argv) {
 	expect("pressing harder adds vibrato", calm < 1.01 && shaken > 1.05, shaken);
 	const std::vector<std::pair<int, float>> faster = { { LFO_VOLUME, 1 }, { LFO_SPEED, 2 }, { PRESS_SPEED, 2 } };
 	const double without = tone(leaning(faster, false), 448, 1, 3), with_it = tone(leaning(faster, true), 448, 1, 3);
-	expect("pressing harder speeds the LFO up (2 to 8 Hz)", with_it > 0.05 && without < 0.01, with_it);
+	expect("pressing harder speeds the LFO up (2 to 8 Hz)", with_it > 0.025 && without < 0.005, with_it);
 	auto sides = [&](float width) {
 		const std::vector<float> left = hold(plugin, { { TREMOLO, 1 }, { TREMOLO_SPEED, 1 }, { TREMOLO_WIDTH, width } }, 69, 2);
 		return std::make_pair(loudness(left, 1.2, 1.3), loudness(last_right, 1.2, 1.3));
 	};
 	expect("tremolo swings both sides together", std::fabs(sides(0).first - sides(0).second) < 0.001);
-	expect("...or from side to side", std::fabs(sides(1).first - sides(1).second) > 0.1, sides(1).first - sides(1).second);
+	expect("...or from side to side", std::fabs(sides(1).first - sides(1).second) > 0.05, sides(1).first - sides(1).second);
 	const std::vector<float> straight = hold(plugin, { { SINE, 0 }, { SAW, 1 } }, 69, 1);
 	const std::vector<float> bent = hold(plugin, { { SINE, 0 }, { SAW, 1 }, { WAVE_CURVE, 1 } }, 69, 1);
 	// The sine adds to the saw's lowest tone. A saw the other way up would cancel it.
