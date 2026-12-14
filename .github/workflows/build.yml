@@ -34,7 +34,15 @@ jobs:
           pip install scons==4.11.1
       - name: Build and test the plug-in
         shell: bash
-        run: sh plugin/build.sh
+        run: |
+          # The full log needs a GitHub sign-in; lines marked ::error:: can be read without one.
+          sh plugin/build.sh 2>&1 | tee build.log || {
+            code=$?
+            { grep -E "error|FAIL|Segmentation|cannot" build.log || true; } | head -6 | sed 's/^/::error::/'
+            tail -n 3 build.log | sed 's/^/::error::last line: /'
+            echo "::error::stopped with code $code"
+            exit 1
+          }
       - name: Build the Godot library
         shell: bash
         run: scons -j4

@@ -225,6 +225,7 @@ static int64_t read_some(const clap_istream_t *, void *data, uint64_t size) {
 }
 
 int main(int argc, char **argv) {
+	std::setvbuf(stdout, nullptr, _IONBF, 0);    // a crash must not swallow the lines before it
 	void *library = dlopen(argc > 1 ? argv[1] : "", RTLD_NOW);
 	if (!library) {
 		std::printf("FAIL  could not load: %s\n", dlerror());

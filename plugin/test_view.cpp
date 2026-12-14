@@ -64,6 +64,7 @@ static void write_bmp(const char *path, const paint::Picture &p) {
 }
 
 int main() {
+	std::setvbuf(stdout, nullptr, _IONBF, 0);    // a crash must not swallow the lines before it
 	using namespace synth;
 	Fake fake;
 	start_as(fake, 1);
