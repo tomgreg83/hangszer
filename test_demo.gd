@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless check of demo.tscn: presses the computer-keyboard keys, and measures the pitch of the sound that
+## Headless check of demo.tscn: presses the computer-keyboard keys and the piano's, and measures the pitch of the sound that
 ## actually reaches Godot's audio output (no speakers needed).
 ##   perl -e 'alarm 60; exec @ARGV' /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script test_demo.gd
 
@@ -74,50 +74,71 @@ func expect_notes(name: String, wanted: Array, others: Array, to_hz: Callable) -
 func _init() -> void:
 	capture.buffer_length = 0.5
 	AudioServer.add_bus_effect(0, capture)
-	var demo: Node3D = load("res://demo.tscn").instantiate()
+	var demo: Node = load("res://demo.tscn").instantiate()
 	root.add_child(demo)
 	await process_frame
 	if not ClassDB.class_exists("SynthStream"):
 		print("SKIP  the C++ engine is not compiled on this computer")
 		quit(0)
 		return
-	var inst: Node3D = demo.get_node("Instrument")
+	var piano: Control = demo.piano
 	var state: Node = demo.get_node("MusicState")
+	var label: Label = demo.get_node("Label")
 	var to_hz: Callable = state.get_script().note_to_hz
 	demo._synth.load_preset("Pure sine")    # one clean tone, so the pitch can be measured
+	var tap := func(k: Key):
+		key_event(k, true)
+		key_event(k, false)
 
-	expect("the scene has 10 keys", inst._players.size() == 10, str(inst._players.size()))
-	expect("the instrument is linked to the music state", inst.state == state)
-	expect("it starts in D dorian and says so", demo.get_node("Label").text.begins_with("D dorian"))
-	var cam: Camera3D = demo.get_node("Camera3D")
-	expect("the camera looks at the keys", (-cam.global_basis.z).dot(-cam.global_position.normalized()) > 0.99)
+	var whites := range(piano.lowest, piano.lowest + 25).filter(func(n): return not piano.is_black(n))
+	expect("the piano has two octaves, C to C", piano.lowest == 48 and piano.SPAN == 24 and whites.size() == piano.WHITES, str(whites.size()))
+	expect("black keys are narrower and shorter, and straddle two white ones", piano.key_rect(49).size.x < piano.key_rect(48).size.x and piano.key_rect(49).size.y < piano.key_rect(48).size.y and piano.key_rect(49).intersects(piano.key_rect(48)) and piano.key_rect(49).intersects(piano.key_rect(50)))
+	expect("it starts with all keys free and says so", label.text.begins_with("All keys   -   C3 to C5"), label.text.get_slice("\n", 0))
+	expect("the metal is brushed, not a flat tint", demo.Look.streaks().slice(0, 4000) != demo.Look.streaks().slice(1024 * 9, 1024 * 9 + 4000))
+	var rough := 0.0
+	for i in 4000:
+		rough += absf(demo.Look.streaks()[i * 7]) / 4000.0
+	expect("...strongly enough to see", rough > 0.2, "%.2f" % rough)
 
 	var silence: Array = await listen()
 	expect("silent before any key is pressed", silence[0] < 0.001, str(silence[0]))
 
-	# Keyboard "A" = key 0 = D3, 146.83 Hz.
+	# Keyboard "A" = the leftmost key, C3, 130.81 Hz.
 	key_event(KEY_A, true)
-	expect("pressing A dips the first key", inst.get_child(0).position.y < 0.0)
+	expect("pressing A lights C3", piano.held.has(48), str(piano.held.keys()))
 	var heard: Array = await listen()
 	expect("pressing A makes sound", heard[0] > 0.01, "level %.3f" % heard[0])
-	expect("the sound is D3, 146.83 Hz", absf(heard[1] - to_hz.call(50)) < 1.0, "%.2f Hz" % heard[1])
+	expect("the sound is C3, 130.81 Hz", absf(heard[1] - to_hz.call(48)) < 1.0, "%.2f Hz" % heard[1])
 	key_event(KEY_A, false)
-	expect("letting go raises the key", inst.get_child(0).position.y == 0.0)
+	expect("letting go puts the key out", piano.held.is_empty())
 	await create_timer(0.6).timeout
 	silence = await listen()
 	expect("silent again after letting go", silence[0] < 0.001, str(silence[0]))
 
-	# Keyboard "4" = lydian. Then "F" = key 3 = the raised fourth, G#3, 207.65 Hz (dorian has G, 196 Hz).
-	key_event(KEY_4, true)
-	key_event(KEY_4, false)
-	expect("pressing 4 switches to lydian", state.mode == "lydian" and demo.get_node("Label").text.begins_with("D lydian"))
-	expect("the keys followed: fourth key is now G# (56)", inst.note_for_key(3) == 56, str(inst.note_for_key(3)))
-	key_event(KEY_F, true)
+	# The row above plays the black keys.
+	key_event(KEY_W, true)
+	heard = await listen()
+	expect("W plays C#3", absf(heard[1] - to_hz.call(49)) < 1.0, "%.2f Hz" % heard[1])
+	key_event(KEY_W, false)
+
+	# "4" = D lydian: G (the G key) is left out, G# (the Y key) stays.
+	tap.call(KEY_4)
+	expect("pressing 4 switches to D lydian", state.mode == "lydian" and label.text.begins_with("D lydian"))
+	expect("keys outside the mode are greyed", not piano.allowed.call(55) and piano.allowed.call(56))
+	await create_timer(0.6).timeout
+	key_event(KEY_G, true)
+	silence = await listen()
+	expect("...and make no sound", silence[0] < 0.001 and piano.held.is_empty(), str(silence[0]))
+	key_event(KEY_G, false)
+	key_event(KEY_Y, true)
 	heard = await listen()
 	expect("the sound is G#3, 207.65 Hz", absf(heard[1] - to_hz.call(56)) < 1.0, "%.2f Hz" % heard[1])
-	key_event(KEY_F, false)
+	key_event(KEY_Y, false)
+	tap.call(KEY_0)
+	expect("0 gives all the keys back", piano.allowed.call(55) and label.text.begins_with("All keys"))
 
 	# Five keys held at once must not overload the output (above 1.0 it would distort).
+	await create_timer(0.5).timeout
 	for k in [KEY_A, KEY_D, KEY_G, KEY_J, KEY_L]:
 		key_event(k, true)
 	heard = await listen()
@@ -126,43 +147,33 @@ func _init() -> void:
 		key_event(k, false)
 	await create_timer(0.5).timeout
 
-	# Z / X move the keys an octave. The mode is lydian here, the home note D.
-	var tap := func(k: Key):
-		key_event(k, true)
-		key_event(k, false)
+	# Z / X move the piano an octave.
 	tap.call(KEY_X)
-	var text: String = demo.get_node("Label").text
-	expect("X goes an octave up and says so", inst.note_for_key(0) == 62 and text.contains("octave 4") and text.contains("D4 to F#5"), text.get_slice("\n", 0))
+	expect("X goes an octave up and says so", piano.lowest == 60 and label.text.contains("C4 to C6"), label.text.get_slice("\n", 0))
 	expect("the shared home note is untouched", state.root_note == 50)
 	key_event(KEY_A, true)
 	heard = await listen()
-	expect("the sound is D4, 293.66 Hz", absf(heard[1] - to_hz.call(62)) < 2.0, "%.2f Hz" % heard[1])
+	expect("the sound is C4, 261.63 Hz", absf(heard[1] - to_hz.call(60)) < 2.0, "%.2f Hz" % heard[1])
 	tap.call(KEY_Z)
 	heard = await listen()
-	expect("a held note survives an octave change and moves with it", heard[0] > 0.01 and absf(heard[1] - to_hz.call(50)) < 1.0, "%.2f Hz" % heard[1])
+	expect("a held note survives an octave change and moves with it", heard[0] > 0.01 and absf(heard[1] - to_hz.call(48)) < 1.0, "%.2f Hz" % heard[1])
 	key_event(KEY_A, false)
 	for i in 5:
 		tap.call(KEY_X)
-	expect("it stops two octaves up", inst.octave_shift == 2)
-	key_event(KEY_L, true)
-	key_event(KEY_SEMICOLON, true)
-	expect("the highest key is still in tune", absf(inst._players[9].pitch_scale * inst.SAMPLE_HZ - to_hz.call(inst.note_for_key(9))) < 0.1)
-	key_event(KEY_L, false)
-	key_event(KEY_SEMICOLON, false)
+	expect("it stops two octaves up", piano.lowest == 72)
 	for i in 6:
 		tap.call(KEY_Z)
-	expect("it stops two octaves down", inst.octave_shift == -2 and demo.get_node("Label").text.contains("octave 1"))
+	expect("it stops two octaves down", piano.lowest == 24 and label.text.contains("C1 to C3"))
+	tap.call(KEY_X)
+	tap.call(KEY_X)
 
-	# Window shapes: every key must stay on screen.
+	# Window shapes: the piano stays on screen, below the text.
 	for shape in [Vector2i(1152, 648), Vector2i(600, 900), Vector2i(1800, 600), Vector2i(500, 400)]:
 		root.size = shape
 		await process_frame
 		var area := root.get_visible_rect()
-		var inside := true
-		for i in 10:
-			for side in [-0.045, 0.045]:
-				inside = inside and area.has_point(cam.unproject_position(inst.get_child(i).global_position + Vector3(side, 0, 0)))
-		expect("all keys on screen in a %d x %d window" % [shape.x, shape.y], inside, str(area.size))
+		var keys: Rect2 = piano.get_global_rect()
+		expect("the piano is all on screen in a %d x %d window" % [shape.x, shape.y], area.encloses(keys) and keys.position.y >= label.get_global_rect().position.y + label.get_minimum_size().y and keys.size.y > 100, str(keys))
 	expect("there is a full screen button that leaves the keyboard alone", demo.find_child("FullScreen", true, false).focus_mode == Control.FOCUS_NONE)
 
 	expect("there is a Quit button", demo.find_child("Quit", true, false) != null and demo.find_child("Quit", true, false).focus_mode == Control.FOCUS_NONE)
@@ -170,33 +181,21 @@ func _init() -> void:
 	# The synth and its panel.
 	if true:
 		root.size = Vector2i(1152, 648)
-		inst.octave_shift = 0
 		await create_timer(0.6).timeout
 		var synth: Object = demo._synth
 		var panel: PanelContainer = demo._synth_panel
-		synth.load_preset("Pure sine")
-		panel.refresh()
-		key_event(KEY_A, true)
-		heard = await listen()
-		expect("the synth plays the key's note, D3", heard[0] > 0.02 and absf(heard[1] - to_hz.call(50)) < 1.0, "%.2f Hz" % heard[1])
-		expect("the keys make no sound of their own", not inst._players[0].playing)
-		tap.call(KEY_X)
-		heard = await listen()
-		expect("a held note moves up with the octave", absf(heard[1] - to_hz.call(62)) < 2.0, "%.2f Hz" % heard[1])
-		key_event(KEY_A, false)
-		await create_timer(0.3).timeout
-		silence = await listen()
-		expect("...and stops when let go (no stuck note)", silence[0] < 0.001, str(silence[0]))
-		tap.call(KEY_Z)
+		await process_frame
+		var logo: Control = panel.find_child("Logo", true, false)
+		expect("GT83 is in the panel's top right corner", logo != null and logo.size.x > 80 and panel.get_global_rect().end.x - logo.get_global_rect().end.x < 20 and logo.get_global_rect().position.y - panel.get_global_rect().position.y < 30)
 
 		# A key has no hit strength, so it plays at the touch the sounds are made for, not at full force.
 		synth.load_preset("Pure sine")
 		for knob in ["I Initial Level", "II Initial Level"]:
 			synth.set_param(panel._number[knob], 1.0)    # loudness now follows the hit exactly
-		key_event(KEY_A, true)
+		key_event(KEY_S, true)
 		heard = await listen()
 		var by_key: float = heard[0]
-		key_event(KEY_A, false)
+		key_event(KEY_S, false)
 		await create_timer(0.4).timeout
 		var full_hit := InputEventMIDI.new()
 		full_hit.message = MIDI_MESSAGE_NOTE_ON
@@ -209,35 +208,38 @@ func _init() -> void:
 		root.push_input(full_hit)
 		await create_timer(0.4).timeout
 
-		# Chords. D dorian, key A: D F A (50 53 57). In ionian the F becomes F# (54).
+		# Chords need a mode. In D dorian, key S: D F A (50 53 57). In ionian the F becomes F# (54).
 		synth.load_preset("Pure sine")
-		tap.call(KEY_1)    # leave lydian
+		tap.call(KEY_C)
+		expect("without a mode C does nothing and says why", label.text.contains("pick a mode first"))
 		tap.call(KEY_2)    # dorian
 		tap.call(KEY_C)
-		expect("C switches to 3 note chords and says so", demo.get_node("Label").text.contains("now: 3 notes"))
-		key_event(KEY_A, true)
+		expect("C switches to 3 note chords and says so", label.text.contains("now: 3 notes"))
+		key_event(KEY_S, true)
 		await expect_notes("one key plays D F A", [50, 53, 57], [54, 60], to_hz)
+		expect("...and the piano lights all three", piano.held.keys().size() == 3 and piano.held.has(57))
 		tap.call(KEY_1)
 		await expect_notes("a held chord follows the mode: D F# A", [50, 54, 57], [53, 60], to_hz)
 		tap.call(KEY_C)
 		await expect_notes("changing chord size leaves a held chord alone", [50, 54, 57], [61], to_hz)
-		key_event(KEY_A, false)
+		key_event(KEY_S, false)
 		await create_timer(0.4).timeout
 		silence = await listen()
 		expect("...and every note of it stops when let go", silence[0] < 0.001, str(silence[0]))
-		key_event(KEY_A, true)
+		key_event(KEY_S, true)
 		await expect_notes("4 note chords add the seventh: D F# A C#", [50, 54, 57, 61], [53], to_hz)
-		key_event(KEY_A, false)
+		key_event(KEY_S, false)
 		tap.call(KEY_C)
-		expect("C comes back round to single notes", demo.get_node("Label").text.contains("now: off"))
+		expect("C comes back round to single notes", label.text.contains("now: off"))
 		tap.call(KEY_2)
 		await create_timer(0.4).timeout
-		key_event(KEY_A, true)
+		key_event(KEY_S, true)
 		await expect_notes("off again: just the one note", [50], [53, 57], to_hz)
-		key_event(KEY_A, false)
+		key_event(KEY_S, false)
 		await create_timer(0.4).timeout
 
 		synth.load_preset("Sweep brass")
+		tap.call(KEY_0)
 		for k in [KEY_A, KEY_D, KEY_G, KEY_J, KEY_L]:
 			key_event(k, true)
 		await create_timer(0.6).timeout
@@ -283,16 +285,28 @@ func _init() -> void:
 		synth.load_preset("Pure sine")
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT
-		click.position = cam.unproject_position(inst.get_child(0).global_position)
+		var low_on := func(note: int) -> Vector2:    # near the front of the key, clear of the black ones
+			var area: Rect2 = piano.key_rect(note)
+			return piano.global_position + Vector2(area.get_center().x, area.end.y - 8)
+		for note in [50, 49]:
+			click.position = low_on.call(note)
+			click.pressed = true
+			root.push_input(click)
+			heard = await listen()
+			expect("clicking the %s key plays it" % ("white" if note == 50 else "black"), heard[0] > 0.02 and absf(heard[1] - to_hz.call(note)) < 1.0, "%.2f Hz" % heard[1])
+			click.pressed = false
+			root.push_input(click)
+			await create_timer(0.3).timeout
+			silence = await listen()
+			expect("...and letting the mouse go stops it", silence[0] < 0.001, str(silence[0]))
+		tap.call(KEY_2)    # dorian has no C#
+		click.position = low_on.call(49)
 		click.pressed = true
 		root.push_input(click)
-		heard = await listen()
-		expect("clicking the first key plays it", heard[0] > 0.02 and absf(heard[1] - to_hz.call(50)) < 1.0, "%.2f Hz" % heard[1])
+		silence = await listen()
+		expect("a greyed key cannot be clicked", silence[0] < 0.001, str(silence[0]))
 		click.pressed = false
 		root.push_input(click)
-		await create_timer(0.3).timeout
-		silence = await listen()
-		expect("...and letting the mouse go stops it", silence[0] < 0.001, str(silence[0]))
 		var midi := InputEventMIDI.new()
 		midi.message = MIDI_MESSAGE_NOTE_ON
 		midi.pitch = 69
@@ -306,6 +320,15 @@ func _init() -> void:
 		await create_timer(0.3).timeout
 		silence = await listen()
 		expect("...and stops with the key", silence[0] < 0.001, str(silence[0]))
+		midi.message = MIDI_MESSAGE_NOTE_ON
+		midi.pitch = 49
+		midi.velocity = 100
+		root.push_input(midi)
+		silence = await listen()
+		expect("a mode leaves out MIDI notes too", silence[0] < 0.001, str(silence[0]))
+		midi.message = MIDI_MESSAGE_NOTE_OFF
+		root.push_input(midi)
+		tap.call(KEY_0)
 
 		# The drone lives on the same screen.
 		var drone: Node = demo._drone
@@ -331,6 +354,10 @@ func _init() -> void:
 		panel._sliders[7].value = 0.9
 		expect("a knob turned while it plays changes the drone too", is_equal_approx(drone.get_knob("I VCF LPF"), 0.9))
 		button.pressed.emit()
+		tap.call(KEY_0)
+		panel.drone_page._show_view("galaxy")
+		expect("with all keys free, the drone limits none", drone.playing and piano.allowed.call(49) and label.text.begins_with("All keys"))
+		button.pressed.emit()
 		expect("...and it stays after stopping", not drone.playing and is_equal_approx(synth.get_param(7), 0.9))
 		await create_timer(6.0).timeout    # let the tails go
 		drone.ring_bell()
@@ -354,7 +381,7 @@ func _init() -> void:
 		panel._arp_rate.item_selected.emit(4)
 		panel._arp_octaves.item_selected.emit(1)
 		panel._arp_modes[1].pressed.emit()
-		key_event(KEY_A, true)
+		key_event(KEY_S, true)
 		var all := PackedVector2Array()    # everything for two seconds: the steps are short
 		capture.clear_buffer()
 		for i in 20:
@@ -368,23 +395,21 @@ func _init() -> void:
 			low = maxf(low, strength(to_hz.call(50)))
 			high = maxf(high, strength(to_hz.call(62)))
 		expect("a pattern arpeggiates a held key", low > 0.01 and high > 0.01, "D3 %.3f, D4 %.3f" % [low, high])
-		key_event(KEY_A, false)
+		key_event(KEY_S, false)
 		panel._arp_modes[0].pressed.emit()
 		await create_timer(0.5).timeout
-		key_event(KEY_A, true)
+		key_event(KEY_S, true)
 		await expect_notes("...and Off gives one note again", [50], [62], to_hz)
-		key_event(KEY_A, false)
+		key_event(KEY_S, false)
 
-		# Every page of the panel, not just the first, must stay under the keys and inside the window.
+		# Every page of the panel, not just the first, must stay under the piano and inside the window.
 		root.size = Vector2i(1152, 648)
 		for page in panel.PAGES.keys() + ["Drone settings"]:
 			panel.show_page(page)
 			await process_frame
 			await process_frame
 			var box := panel.get_global_rect()
-			var keys_end := 0.0
-			for i in 10:
-				keys_end = maxf(keys_end, cam.unproject_position(inst.get_child(i).global_position + Vector3(0, 0, 0.15)).y)
+			var keys_end := piano.get_global_rect().end.y
 			expect("the %s page fits" % page, root.get_visible_rect().encloses(box) and box.position.y > keys_end, "%d x %d from %d, keys end %d" % [box.size.x, box.size.y, box.position.y, keys_end])
 
 	demo.free()

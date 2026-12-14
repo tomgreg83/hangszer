@@ -5,6 +5,7 @@ extends PanelContainer
 ## engine's own list of knobs.
 
 const Drone := preload("res://ambient_drone.gd")
+const Look := preload("res://skin.gd")
 ## Which sections of knobs each page shows. A section named on none of them lands on the last page.
 const PAGES := {
 	"Layer I": ["I VCO", "I VCF", "I VCF EG", "I VCA"],
@@ -16,7 +17,6 @@ const PAGES := {
 	"Effects": ["Chorus", "Delay", "Reverb", "Ring Modulator"],
 }
 const ARP_ROW := "Arpeggiator"         # has its own row above the pages
-const COLORS := [Color("e8b060"), Color("62c4b6"), Color("e07a86"), Color("a898e0")]
 const SHORTER := ["VCO ", "VCF ", "VCA ", "PWM ", "KBD ", "Vary ", "Delay ", "Reverb ", "Chorus ", "Arp ", "Ring ", "Tremolo ", "Auto-Pan "]
 
 var synth: Object
@@ -48,7 +48,13 @@ func _ready() -> void:
 			_sections[info.section] = []
 		_sections[info.section].append(i)
 
+	theme = Look.theme()
+	var room := StyleBoxEmpty.new()
+	room.set_content_margin_all(10)
+	add_theme_stylebox_override("panel", room)
+	Look.metal(self, Look.CHASSIS, 0.10)
 	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
 	add_child(box)
 	var header := _row(box)
 	_label(header, "Sound")
@@ -60,6 +66,15 @@ func _ready() -> void:
 	_button(header, "Save", save)
 	_button(header, "Load", load_saved)
 	_readout = _label(header, "")
+	var gap := Control.new()    # pushes the name to the top right corner
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(gap)
+	var logo := TextureRect.new()
+	logo.name = "Logo"
+	logo.texture = Look.logo()
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	header.add_child(logo)
 
 	_add_arpeggio(_row(box))
 
@@ -74,14 +89,16 @@ func _ready() -> void:
 		_tabs[page] = tab
 
 	_strip = _row(box)
-	_strip.custom_minimum_size = Vector2(1090, 172)
+	_strip.add_theme_constant_override("separation", 8)
+	_strip.custom_minimum_size = Vector2(1076, 158)
 	if drone:
 		drone_page = load("res://drone_panel.gd").new()
 		drone_page.drone = drone
 		drone_page.state = state
 		drone_page.wants_drone.connect(play_drone.bind(true))
-		drone_page.custom_minimum_size = Vector2(1090, 172)
-		box.add_child(drone_page)
+		var holder := Look.plate(box)
+		drone_page.custom_minimum_size = Vector2(1060, 142)
+		holder.add_child(drone_page)
 	show_page("Layer I")
 
 
@@ -89,7 +106,7 @@ func show_page(page: String) -> void:
 	_tabs[page].set_pressed_no_signal(true)
 	_strip.visible = page != "Drone settings"
 	if drone:
-		drone_page.visible = page == "Drone settings"
+		drone_page.get_parent().visible = page == "Drone settings"
 	if page == "Drone settings":
 		return
 	for column in _strip.get_children():
@@ -103,18 +120,24 @@ func show_page(page: String) -> void:
 			placed.append_array(list)
 		placed.append(ARP_ROW)
 		sections.append_array(_sections.keys().filter(func(s): return not placed.has(s)))
-	var colour := 0
 	for section in sections:
 		if not _sections.has(section):
 			continue
+		var colour := Look.colour_of(section)
+		var plate := Look.plate(_strip, 6)
+		plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var column := VBoxContainer.new()
-		_strip.add_child(column)
-		_label(column, section).add_theme_color_override("font_color", COLORS[colour % COLORS.size()])
+		plate.add_child(column)
+		var title := _label(column, section.to_upper())
+		title.add_theme_color_override("font_color", colour)
+		title.add_theme_font_override("font", Look.BOLD)
+		title.add_theme_font_size_override("font_size", 12)
+		title.clip_text = true    # a long name must not widen its plate
 		var row := _row(column)
-		row.add_theme_constant_override("separation", 2)
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 0)
 		for i in _sections[section]:
-			_add_slider(row, i, COLORS[colour % COLORS.size()])
-		colour += 1
+			_add_slider(row, i, colour)
 	refresh()
 
 
@@ -254,9 +277,9 @@ func _add_slider(parent: Control, index: int, color: Color) -> void:
 	var slider := VSlider.new()
 	slider.max_value = 1.0
 	slider.step = 0.001
-	slider.custom_minimum_size = Vector2(44, 104)
+	slider.custom_minimum_size = Vector2(42, 84)
 	slider.focus_mode = Control.FOCUS_NONE
-	slider.modulate = color
+	Look.colour_slider(slider, color)
 	slider.value_changed.connect(func(v: float):
 		set_knob(index, v)
 		var shown: String = synth.get_param_text(index, v)
