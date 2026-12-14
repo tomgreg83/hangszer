@@ -17,7 +17,8 @@ Every copy and every modified version of GT83, whole or in part, must keep the a
 
 - in the notices of the source files (the license header at the top of a file, and the copyright and license notices in this repository),
 - in the license files that go with every copy, compiled ones too, and
-- in the Appropriate Legal Notices that a program containing it displays to its users.
+- in the Appropriate Legal Notices that a program containing it displays to its users: in this program, the line at the top of the plug-in's panel
+  and at the bottom of the app's window.
 
 The attribution is text only. There is no logo or trademark requirement. A modified version may add its own notices and its own author line next to this one,
 but may not remove or replace this one.

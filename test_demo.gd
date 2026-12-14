@@ -191,6 +191,9 @@ func _init() -> void:
 		var logo: Control = panel.find_child("Logo", true, false)
 		expect("GT83 is in the panel's top right corner", logo != null and logo.size.x > 80 and panel.get_global_rect().end.x - logo.get_global_rect().end.x < 20 and logo.get_global_rect().position.y - panel.get_global_rect().position.y < 30)
 
+		var notice: Label = demo.find_child("Notice", true, false)
+		expect("the legal notice is on screen, under the panel", notice != null and notice.text.contains("Originally created by Tamas Greguricz") and notice.text.contains("no warranty") and root.get_visible_rect().encloses(notice.get_global_rect()) and notice.get_global_rect().position.y >= panel.get_global_rect().end.y, str(notice.get_global_rect()) if notice else "missing")
+
 		# A key has no hit strength, so it plays at the touch the sounds are made for, not at full force.
 		synth.load_preset("Pure sine")
 		for knob in ["I Initial Level", "II Initial Level"]:

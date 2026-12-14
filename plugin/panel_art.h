@@ -134,6 +134,10 @@ inline Canvas backdrop(const panel::Layout &layout, float scale) {
 	c.fade(all, 0, layout.height, rgb(0x3C3F46), rgb(0x1D1E23));
 	brush(all, 0.12f);
 	title(c, MARGIN + ROW_LABEL, 13, 18);    // lined up with the left edge of the first plates
+	// The legal notice the licence asks to stay on screen (ADDITIONAL_TERMS.md). The font here has plain ASCII only.
+	const std::string notice = "Originally created by Tamas Greguricz   |   Copyright 2026   |   free software under AGPL-3.0, no warranty   |   github.com/tomgreg83/hangszer";
+	const float after = MARGIN + ROW_LABEL + title_art::WIDTH * 18 + 18;
+	paint::text(c, notice, after, 31, paint::text_width(paint::HEROS_REGULAR, notice, 9.5f, 0.01f) + 2, 9.5f, false, rgb(0x9AA0AB));
 	for (int r = 0; r < 2; r++) {
 		paint::text(c, r == 0 ? "I" : "II", MARGIN - 5, HEADER + r * ROW + SECTION_TITLE + CELL_H + GRAPH_EXTRA / 2 + 9, 24, 22, true, rgb(0xC4C8D1));
 	}

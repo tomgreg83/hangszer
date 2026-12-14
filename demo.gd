@@ -26,6 +26,8 @@ const PLAY_KEYS := [KEY_A, KEY_W, KEY_S, KEY_E, KEY_D, KEY_F, KEY_T, KEY_G, KEY_
 const PLAY_LETTERS := ["A", "W", "S", "E", "D", "F", "T", "G", "Y", "H", "U", "J", "K", "O", "L", "P", ";"]
 const KEYS_FROM := 48                # C3, the leftmost key before Z or X
 const MOUSE := 100                   # who holds a note: a place in PLAY_KEYS, or the mouse
+## The legal notice the licence asks to stay on screen (ADDITIONAL_TERMS.md).
+const NOTICE := "Originally created by Tamas Greguricz  ·  © 2026  ·  free software under AGPL-3.0, no warranty  ·  github.com/tomgreg83/hangszer"
 ## The background's top and bottom for each mode, after its mood.
 const MOODS := {
 	"all": [Color("20242d"), Color("4d5a6e")],           # no mode: plain steel
@@ -83,6 +85,18 @@ func _ready() -> void:
 	full.visible = not Engine.is_embedded_in_editor()    # a game shown inside the editor cannot change its window
 	_add_button(buttons, "Quit", func(): get_tree().quit()).text = "Quit"
 	OS.open_midi_inputs()
+
+	var notice := Label.new()    # tiny, in the margin under the panel
+	notice.name = "Notice"
+	notice.text = NOTICE
+	notice.theme = label.theme
+	notice.add_theme_font_size_override("font_size", 10)
+	notice.add_theme_color_override("font_color", Color(1, 1, 1, 0.65))
+	notice.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	layer.add_child(notice)
+	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 2)
+	notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	notice.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 	if ClassDB.class_exists("SynthStream"):
 		_synth = ClassDB.instantiate("SynthStream")
