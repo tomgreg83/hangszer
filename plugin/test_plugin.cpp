@@ -838,6 +838,31 @@ int main(int argc, char **argv) {
 		expect("...and ends after its length", peak(s, 2.2, 2.5) < 0.001, peak(s, 2.2, 2.5));
 	}
 
+	{    // one key held under more notes than there are voices
+		static synth::Synth engine;
+		engine.set_sample_rate(RATE);
+		for (auto &change : { std::pair<int, float>{ synth::CHORUS, 0 }, { synth::REVERB, 0 }, { synth::RELEASE, 2 }, { synth::RELEASE_2, 2 } }) {
+			engine.set_param(change.first, synth::to_position(change.first, change.second));
+		}
+		std::vector<float> s;
+		auto listen = [&](double seconds) {
+			s.clear();
+			for (int i = 0; i < seconds * RATE; i++) {
+				float left, right;
+				engine.next(left, right);
+				s.push_back(left);
+			}
+		};
+		engine.note_on(1, 48, 0.8f);
+		for (int i = 0; i < synth::Synth::VOICES + 4; i++) {
+			engine.note_on(2 + i, 60 + i, 0.8f);
+			listen(0.02);
+			engine.note_off(2 + i);
+		}
+		listen(30);
+		expect("a held key is not taken while other notes are only fading", peak(s, 29, 30) > 0.01, peak(s, 29, 30));
+	}
+
 	plugin->destroy(plugin);
 	entry->deinit();
 	dlclose(library);

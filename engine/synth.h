@@ -736,23 +736,22 @@ private:
 	}
 
 	// The voice already on this key, or else the free one that was started longest ago (so the voices take turns and
-	// their differences are heard), or else the oldest one.
+	// their differences are heard). With none free, a fading voice goes first, then one only the pedal holds, and a
+	// key that is still down only when there is nothing else; the oldest of each kind.
 	Voice &pick(int id, int part) {
 		for (Voice &v : voices) {
 			if (v.active && v.id == id && v.part == part) {
 				return v;
 			}
 		}
-		Voice *free = nullptr, *oldest = &voices[0];
+		Voice *best = &voices[0];
+		auto rank = [](const Voice &v) { return !v.active ? 0 : v.released ? 1 : v.pedalled ? 2 : 3; };
 		for (Voice &v : voices) {
-			if (!v.active && (!free || v.age < free->age)) {
-				free = &v;
-			}
-			if (v.age < oldest->age) {
-				oldest = &v;
+			if (rank(v) < rank(*best) || (rank(v) == rank(*best) && v.age < best->age)) {
+				best = &v;
 			}
 		}
-		return free ? *free : *oldest;
+		return *best;
 	}
 
 	// A fixed number from -1 to 1 for one thing about one voice. The same every time, like a part soldered in.
