@@ -43,6 +43,8 @@ Drive would change how every sound is.
   - VR will differ (more room): other keyboard layouts as options, one like the Cosmic Key in the film. Not started.
   - Next, he said: he will ask for sturdier saving. Wait for what he means.
 
+- **Hover turning (asked and built 2026-12-16; he tried it with the Dial: works):** scrolling over a knob turns it without a click, in the Mac plug-in (`wheel()` in `panel_view.h`) and the demo (`hover_turn.gd`). Made for his Surface Dial, whose app is in `~/Desktop/dev/SurfaceDial`; a mouse wheel does it too. 1800 points are the whole range in both: keep them the same. Not wired up on Windows and Linux. The plug-in before it is in `bin/before-hover/`.
+
 - **License (his choice, 2026-12-14): the same as his TD Vector app**, AGPL-3.0-or-later with attribution terms (`LICENSE`, `ADDITIONAL_TERMS.md`, `THIRD_PARTY.md`). New source files get the three-line header the others have. He is the owner, so his own private apps are not bound by it; anyone else's contribution would be, so ask him before taking one in. The legal notice is on screen too (top of the plug-in's panel, bottom of the app): the terms require it to stay.
 
 ## Roadmap (his open items, none started unless said)

@@ -13,6 +13,7 @@
 @public
 	std::unique_ptr<panel::View> panel;
 	NSTimer *timer;
+	NSTimeInterval scrolled;    // when the last scroll came
 }
 @end
 
@@ -44,6 +45,9 @@
 }
 
 - (void)refresh:(NSTimer *)t {    // follows automation, knobs moved in the host and a project being loaded
+	if (NSProcessInfo.processInfo.systemUptime - scrolled > 0.3) {
+		panel->wheel_end();
+	}
 	if (panel->render()) {
 		self.needsDisplay = YES;
 	}
@@ -93,6 +97,17 @@
 	[self refresh:nil];
 }
 
+- (void)scrollWheel:(NSEvent *)event {
+	if (event.momentumPhase != NSEventPhaseNone || event.scrollingDeltaY == 0) {
+		return;    // a knob stops when the fingers do
+	}
+	const NSPoint at = [self placeOf:event];
+	const CGFloat points = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 18);    // a wheel counts in lines
+	scrolled = NSProcessInfo.processInfo.systemUptime;
+	panel->wheel(at.x, at.y, static_cast<float>(points));
+	[self refresh:nil];
+}
+
 @end
 
 namespace panel {
@@ -116,6 +131,7 @@ void attach(void *handle, void *parent, double) {
 void show(void *handle, bool visible) {
 	HangszerSynthPanelView *view = (__bridge HangszerSynthPanelView *)handle;
 	view.hidden = !visible;
+	view->panel->wheel_end();
 	[view->timer invalidate];
 	view->timer = visible ? [NSTimer scheduledTimerWithTimeInterval:1.0 / 20 target:view selector:@selector(refresh:) userInfo:nil repeats:YES] : nil;
 }

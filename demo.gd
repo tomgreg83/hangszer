@@ -113,6 +113,7 @@ func _ready() -> void:
 		state.changed.connect(_drone_follows)
 		_drone.mode_changed.connect(func(mode): state.mode = mode)    # ...and the keys change mode with the drone
 		layer.add_child(_synth_panel)
+		add_child(load("res://hover_turn.gd").new())
 		_synth_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, int(EDGE))
 		_synth_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		_synth_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN

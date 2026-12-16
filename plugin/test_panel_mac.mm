@@ -124,6 +124,19 @@ int main(int argc, char **argv) {
 				told.size() == 3 && told[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && told[1].type == CLAP_EVENT_PARAM_VALUE && told[1].id == saw.id && told[1].value == 0.0 && told[2].type == CLAP_EVENT_PARAM_GESTURE_END,
 				told.size());
 
+		// The scroll that the Surface Dial app sends, over the same knob. Without a window, places are the screen's.
+		const NSPoint place = [view convertPoint:NSMakePoint(x, y) toView:nil];
+		CGEventRef scroll = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, 180);
+		CGEventSetLocation(scroll, CGPointMake(place.x, NSMaxY(NSScreen.screens.firstObject.frame) - place.y));
+		[view scrollWheel:[NSEvent eventWithCGEvent:scroll]];
+		CFRelease(scroll);
+		params->get_value(plugin, saw.id, &value);
+		expect("scrolling up over a knob turns it up", std::fabs(value - 0.1) < 1e-4, value);
+		[NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
+		told.clear();
+		params->flush(plugin, &in, &out);
+		expect("...and lets go of it a moment later", told.size() == 3 && told[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && told[2].type == CLAP_EVENT_PARAM_GESTURE_END, told.size());
+
 		// The points on the graphs. Where is a given one on the panel now?
 		auto knob_at = [&](int id) {
 			double v = 0;

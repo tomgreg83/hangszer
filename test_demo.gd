@@ -288,6 +288,30 @@ func _init() -> void:
 		# The mouse and a MIDI keyboard play it too.
 		root.size = Vector2i(1152, 648)
 		await process_frame
+
+		# Scrolling over a slider turns it, as the Surface Dial's app does: 5 points of 1800 a step, 0.03 units a point.
+		var slider: Slider = null
+		for found: Slider in panel.find_children("*", "VSlider", true, false):
+			if slider == null and found.is_visible_in_tree():
+				slider = found
+		var over := InputEventMouseMotion.new()
+		over.position = slider.get_global_rect().get_center()
+		root.push_input(over)
+		slider.value = 0.5
+		var scroll := InputEventMouseButton.new()
+		scroll.position = over.position
+		scroll.factor = 0.15
+		var turn := func(way: MouseButton, times: int) -> void:
+			scroll.button_index = way
+			for i in times:
+				for down in [true, false]:
+					scroll.pressed = down
+					root.push_input(scroll)
+		turn.call(MOUSE_BUTTON_WHEEL_UP, 36)
+		expect("scrolling over a slider turns it", absf(slider.value - 0.6) < 0.0011, str(slider.value))
+		slider.value = 0.2
+		turn.call(MOUSE_BUTTON_WHEEL_DOWN, 36)
+		expect("...from where it is now", absf(slider.value - 0.1) < 0.0011, str(slider.value))
 		synth.load_preset("Pure sine")
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT

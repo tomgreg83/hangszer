@@ -115,7 +115,44 @@ public:
 		return true;
 	}
 
+	// Scrolling turns the knob under the mouse, without a click: a mouse wheel, or a Surface Dial through its app.
+	// 1800 points are the whole range. The host sees one move, from the first scroll until wheel_end().
+	void wheel(float x, float y, float points) {
+		if (open || dragged[0] >= 0 || dragged[1] >= 0) {
+			return;
+		}
+		const int knob = knob_at(x, y);
+		const int id = knob >= 0 ? layout.controls[knob].id : -1;
+		if (id != wheeled) {
+			wheel_end();
+			if (id < 0) {
+				return;
+			}
+			wheeled = id;
+			wheel_at = owner.get(owner.context, id);
+			owner.grab(owner.context, id);
+		}
+		if (id < 0) {
+			return;
+		}
+		if (synth::is_switch(id)) {
+			wheel_at = points > 0 ? 1.0f : 0.0f;
+		} else {
+			wheel_at = synth::clamp01(wheel_at + points / 1800.0f);
+		}
+		owner.turn(owner.context, id, wheel_at);
+		marks = true;
+	}
+
+	void wheel_end() {
+		if (wheeled >= 0) {
+			owner.release(owner.context, wheeled);
+			wheeled = -1;
+		}
+	}
+
 	void mouse_down(float x, float y, int clicks, bool fine) {
+		wheel_end();
 		if (open) {
 			for (int i = 0; i < synth::PRESET_COUNT; i++) {
 				if (inside(menu_item(layout, i), x, y)) {
@@ -227,6 +264,8 @@ private:
 	int dragged[2] = { -1, -1 };
 	float per_point[2] = {}, start[2] = {};    // how far they turn per point of mouse movement, and from where
 	float grabbed_x = 0, grabbed_y = 0, last_x = 0, last_y = 0;
+	int wheeled = -1;    // the knob being turned by scrolling (-1: none), and how far it is
+	float wheel_at = 0;
 
 	void choose(int index) {
 		owner.pick(owner.context, index);

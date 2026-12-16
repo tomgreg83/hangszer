@@ -97,8 +97,32 @@ int main() {
 	view.mouse_up();
 	expect("with Shift a drag turns a fifth as far", std::fabs(fake.knobs[saw.id] - 0.6f) < 1e-4, fake.knobs[saw.id]);
 
+	// Scrolling over it, as a Surface Dial does.
+	fake.knobs[saw.id] = 0.5f;
+	fake.grabs = fake.releases = 0;
+	for (int i = 0; i < 36; i++) {
+		view.wheel(x, y, 5);
+	}
+	expect("scrolling over a knob turns it, 1800 points for all of it", std::fabs(fake.knobs[saw.id] - 0.6f) < 1e-4, fake.knobs[saw.id]);
+	expect("...as one move for the host", fake.grabs == 1 && fake.releases == 0, fake.grabs);
+	view.wheel(x, y, -5000);
+	expect("...and stops at the end", fake.knobs[saw.id] == 0, fake.knobs[saw.id]);
+	const panel::Control &next = layout.controls[1];
+	view.wheel(next.x + panel::CELL_W / 2, next.y + 22, 5);
+	expect("moving on to another knob lets go of the first", fake.grabs == 2 && fake.releases == 1, fake.releases);
+	view.wheel_end();
+	view.wheel_end();
+	expect("...and the end of scrolling lets go once", fake.releases == 2, fake.releases);
+	view.wheel(1, 1, 5);
+	expect("scrolling beside the knobs does nothing", fake.grabs == 2);
+
 	for (const panel::Control &c : layout.controls) {
 		if (c.id == GLIDE_STEPS) {
+			view.wheel(c.x + panel::CELL_W / 2, c.y + 22, 5);
+			const float right = fake.knobs[c.id];
+			view.wheel(c.x + panel::CELL_W / 2, c.y + 22, -5);
+			view.wheel_end();
+			expect("scrolling over a switch: right is on, left is off", right == 1 && fake.knobs[c.id] == 0, right);
 			view.mouse_down(c.x + panel::CELL_W / 2, c.y + 22, 1, false);
 			view.mouse_up();
 			const float once = fake.knobs[c.id];
