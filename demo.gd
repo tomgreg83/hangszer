@@ -110,6 +110,7 @@ func _ready() -> void:
 		add_child(_drone)
 		_synth_panel.drone = _drone
 		_synth_panel.state = state
+		_synth_panel.typing.connect(_let_all_go)
 		state.changed.connect(_drone_follows)
 		_drone.mode_changed.connect(func(mode): state.mode = mode)    # ...and the keys change mode with the drone
 		layer.add_child(_synth_panel)
@@ -254,6 +255,12 @@ func _let_go(who: int) -> void:
 			_synth.note_off(_note_id(who, i))
 	_held.erase(who)
 	_light()
+
+
+## For when the keyboard goes elsewhere and the releases will not arrive.
+func _let_all_go() -> void:
+	for who in _held.keys():
+		_let_go(who)
 
 
 ## The synth knows each note by a number: one per holder and place in its chord.

@@ -269,6 +269,20 @@ static func theme() -> Theme:
 	theme.set_stylebox("hover", "PopupMenu", _flat(Color(MARINE, 0.35), 0, 0))
 	theme.set_color("font_color", "PopupMenu", TEXT)
 	theme.set_color("font_hover_color", "PopupMenu", TEXT)
+	var window := _flat(Color("25272d"), 4, 0)    # the Save and Delete dialogs, title bar and all
+	window.border_color = RAISED[0]
+	window.set_border_width_all(1)
+	window.expand_margin_top = 32
+	window.shadow_color = Color(0, 0, 0, 0.8)
+	window.shadow_size = 12
+	theme.set_stylebox("embedded_border", "Window", window)
+	theme.set_stylebox("embedded_unfocused_border", "Window", window)
+	theme.set_font("title_font", "Window", BOLD)
+	theme.set_color("title_color", "Window", TEXT)
+	theme.set_stylebox("panel", "AcceptDialog", _flat(Color("25272d"), 0, 12))
+	theme.set_stylebox("normal", "LineEdit", _flat(DARK, 3, 6))
+	theme.set_stylebox("focus", "LineEdit", StyleBoxEmpty.new())
+	theme.set_color("font_color", "LineEdit", TEXT)
 	theme.set_stylebox("panel", "TooltipPanel", _flat(Color("25272d"), 3, 4))
 	theme.set_color("font_color", "TooltipLabel", TEXT)
 	return theme

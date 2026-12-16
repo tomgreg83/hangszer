@@ -139,10 +139,10 @@ sets its own "Pitch Bend Range", so set that knob after `load_preset`. Both can 
 
 **Pressure** only does something if a "After ..." knob is above zero.
 
-**A sound designed by ear** can be kept: the demo app's Save button writes all 128 knobs to `user://my_synth.json`,
-one `"Section / Name": position` entry each, which an app can read and apply with `set_param`, plus a `"preset"`
-entry with the name it started from. It names knobs by section and name, so a sound saved before the
-CS-80 naming no longer loads.
+**A sound designed by ear** can be kept: the demo app's Save button asks for a name and writes all 128 knobs to
+`user://sounds/<name>.json`, one `"Section / Name": position` entry each, which an app can read and apply with
+`set_param`. Your sounds are listed under the ready-made ones; saving under the same name replaces one, and Delete
+removes it. It names knobs by section and name, so a sound saved before the CS-80 naming no longer loads.
 
 ## 4. What changes a sounding note
 

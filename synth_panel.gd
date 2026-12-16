@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Tamas Greguricz. Originally created by Tamas Greguricz.
 # GT83: see LICENSE and ADDITIONAL_TERMS.md in the repository root.
 extends PanelContainer
-## All the synth's controls on one panel: ready-made sounds, Save / Load, and every knob as an upright slider, a page at
+## All the synth's controls on one panel: ready-made sounds and your own, and every knob as an upright slider, a page at
 ## a time. There is one sound: the knobs show it, the keys play it, and with `drone` set, "Play drone" lets it play by
 ## itself. Set `synth` (the SynthStream the keys play) before adding this to the scene. It builds itself from the
 ## engine's own list of knobs.
@@ -25,10 +25,12 @@ const SHORTER := ["VCO ", "VCF ", "VCA ", "PWM ", "KBD ", "Vary ", "Delay ", "Re
 var synth: Object
 var drone: Node                         # ambient_drone.gd, or null
 var state: Node                         # the shared MusicState, so the drone and the keys stay in one key
-var save_path := "user://my_synth.json"
+var sounds_dir := "user://sounds"      # your own sounds, one file each, named after the sound
 var drone_page: Control
 var layer_pages := {}                   # "Layers" and "Rhythm"
 const DRONE_PAGES := ["Drone settings", "Layers", "Rhythm"]
+
+signal typing                           # a dialog is taking the keyboard: held notes will not hear their release
 
 var _sliders := {}                      # knob number -> its slider, for the page on show
 var _presets: OptionButton
@@ -43,6 +45,11 @@ var _arp_gate: HSlider
 var _drone_button: Button
 var _sections := {}                     # section -> the numbers of its knobs
 var _number := {}                       # knob name -> number
+var _delete_button: Button
+var _name_dialog: ConfirmationDialog
+var _name_field: LineEdit
+var _name_note: Label
+var _delete_dialog: ConfirmationDialog
 
 
 func _ready() -> void:
@@ -64,12 +71,12 @@ func _ready() -> void:
 	var header := _row(box)
 	_label(header, "Sound")
 	_sounds = Array(synth.get_preset_names()) + [Drone.DEEP]
-	_presets = _option(header, _sounds, 0, _on_preset)
+	_presets = _option(header, [], -1, _on_preset)
 	if drone:
 		_drone_button = _button(header, "Play drone", func(): play_drone(not drone.playing))
 		_drone_button.custom_minimum_size.x = 110
-	_button(header, "Save", save)
-	_button(header, "Load", load_saved)
+	_button(header, "Save", ask_name)
+	_delete_button = _button(header, "Delete", ask_delete)
 	_readout = _label(header, "")
 	var gap := Control.new()    # pushes the name to the top right corner
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -80,6 +87,8 @@ func _ready() -> void:
 	logo.texture = Look.logo()
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	header.add_child(logo)
+	_add_dialogs()
+	list_sounds(_sounds[0])
 
 	_add_arpeggio(_row(box))
 
@@ -233,13 +242,17 @@ func _show_arpeggio() -> void:
 
 
 func _load_sound(sound: String) -> void:
+	_readout.text = ""
 	if sound == Drone.DEEP:       # the drone's own sound: not in the engine, so it is put together here
 		synth.load_preset(Drone.DEEP_FROM)
 		for knob in Drone.DEEP_KNOBS:
 			synth.set_param(_number[knob], Drone.DEEP_KNOBS[knob])
-	else:
+	elif _sounds.has(sound):
 		synth.load_preset(sound)
-	_presets.select(_sounds.find(sound))
+	elif not _load_own(sound):
+		_readout.text = "Could not load %s" % sound
+		return
+	_show_sound(sound)
 	refresh()
 
 
@@ -267,33 +280,151 @@ func refresh() -> void:
 	_show_arpeggio()
 
 
-func save() -> void:
+## Your own sounds, by name.
+func own_sounds() -> Array:
+	var names := []
+	if DirAccess.dir_exists_absolute(sounds_dir):
+		for file in DirAccess.get_files_at(sounds_dir):
+			if file.get_extension() == "json":
+				names.append(file.get_basename())
+	names.sort_custom(func(a, b): return a.naturalnocasecmp_to(b) < 0)
+	return names
+
+
+## Fills the list: the ready-made sounds, then your own.
+func list_sounds(chosen := "") -> void:
+	_presets.clear()
+	for sound in _sounds:
+		_presets.add_item(sound)
+	var own := own_sounds()
+	if not own.is_empty():
+		_presets.add_separator("Your sounds")
+		for sound in own:
+			_presets.add_item(sound)
+	_show_sound(chosen)
+
+
+## Keeps the knobs as they are under this name, replacing your own sound of the same name. Returns the name it was saved
+## under, or "" if it could not be: no name, a ready-made sound's name, or the file could not be written.
+func save_sound(typed: String) -> String:
+	var sound_name := _file_name(typed)
+	if sound_name == "" or _is_ready_made(sound_name):
+		return ""
 	var sound := {}
 	for i in synth.get_param_count():
 		var info: Dictionary = synth.get_param_info(i)
 		sound[info.section + " / " + info.name] = synth.get_param(i)
-	sound["preset"] = _presets.text    # the preset it started from
-	var file := FileAccess.open(save_path, FileAccess.WRITE)
+	DirAccess.make_dir_recursive_absolute(sounds_dir)
+	var old := _own_named(sound_name)
+	if old != "" and old != sound_name:    # only the capitals differ
+		DirAccess.rename_absolute(_path(old), _path(sound_name))
+	var file := FileAccess.open(_path(sound_name), FileAccess.WRITE)
 	if file == null:
 		_readout.text = "Could not save"
-		return
+		return ""
 	file.store_string(JSON.stringify(sound, "\t"))
+	file.close()
+	list_sounds(sound_name)
 	_readout.text = "Saved"
+	return sound_name
 
 
-func load_saved() -> void:
-	var sound = JSON.parse_string(FileAccess.get_file_as_string(save_path)) if FileAccess.file_exists(save_path) else null
-	if not sound is Dictionary:
-		_readout.text = "No saved sound found"
+func delete_sound(sound: String) -> void:
+	if not own_sounds().has(sound) or DirAccess.remove_absolute(_path(sound)) != OK:
+		_readout.text = "Could not delete"
 		return
+	list_sounds()    # the knobs stay as they are, under no name
+	_readout.text = "Deleted %s" % sound
+
+
+func ask_name() -> void:
+	typing.emit()
+	var current := _presets.text
+	_name_field.text = current if own_sounds().has(current) else ""
+	_check_name(_name_field.text)
+	_name_dialog.popup_centered()
+	_name_field.grab_focus()
+	_name_field.select_all()
+
+
+func ask_delete() -> void:
+	typing.emit()
+	_delete_dialog.dialog_text = "Delete \"%s\"?" % _presets.text
+	_delete_dialog.popup_centered()
+
+
+func _add_dialogs() -> void:
+	_name_dialog = ConfirmationDialog.new()
+	_name_dialog.title = "Save sound"
+	var box := VBoxContainer.new()
+	_name_dialog.add_child(box)
+	_name_field = LineEdit.new()
+	_name_field.placeholder_text = "Name"
+	_name_field.max_length = 24    # a longer one would widen the panel
+	_name_field.custom_minimum_size.x = 300
+	_name_field.text_changed.connect(_check_name)
+	box.add_child(_name_field)
+	_name_note = _label(box, "")
+	_name_dialog.register_text_enter(_name_field)
+	_name_dialog.confirmed.connect(func(): save_sound(_name_field.text))
+	add_child(_name_dialog)
+	_delete_dialog = ConfirmationDialog.new()
+	_delete_dialog.title = "Delete sound"
+	_delete_dialog.ok_button_text = "Delete"
+	_delete_dialog.confirmed.connect(func(): delete_sound(_presets.text))
+	add_child(_delete_dialog)
+
+
+func _check_name(typed: String) -> void:
+	var sound_name := _file_name(typed)
+	var taken := _is_ready_made(sound_name)
+	var replaces := _own_named(sound_name) != ""
+	_name_note.text = "A ready-made sound has that name" if taken else ("Replaces your sound of that name" if replaces else " ")
+	_name_dialog.ok_button_text = "Replace" if replaces else "Save"
+	_name_dialog.get_ok_button().disabled = sound_name == "" or taken
+
+
+func _load_own(sound: String) -> bool:
+	var saved = JSON.parse_string(FileAccess.get_file_as_string(_path(sound))) if FileAccess.file_exists(_path(sound)) else null
+	if not saved is Dictionary:
+		return false
 	for i in synth.get_param_count():
 		var info: Dictionary = synth.get_param_info(i)
-		var value = sound.get(info.section + " / " + info.name)
+		var value = saved.get(info.section + " / " + info.name)
 		if value is float:    # a knob that did not exist when the sound was saved keeps its setting
-			set_knob(i, value)
-	_presets.select(_sounds.find(sound.get("preset")))    # -1: shows none
-	refresh()
-	_readout.text = "Loaded"
+			synth.set_param(i, value)
+	return true
+
+
+## A typed name as a file can be called.
+func _file_name(typed: String) -> String:
+	return typed.strip_edges().lstrip(".").validate_filename().strip_edges()
+
+
+func _path(sound: String) -> String:
+	return sounds_dir.path_join(sound + ".json")
+
+
+func _is_ready_made(sound_name: String) -> bool:
+	return _sounds.any(func(s): return s.nocasecmp_to(sound_name) == 0)
+
+
+## Your own sound of this name, whatever its capitals (Mac and Windows file names ignore them), or "".
+func _own_named(sound_name: String) -> String:
+	for sound in own_sounds():
+		if sound.nocasecmp_to(sound_name) == 0:
+			return sound
+	return ""
+
+
+## Shows this name in the list ("" or unknown: none), and whether it can be deleted.
+func _show_sound(sound: String) -> void:
+	var at := -1
+	for i in _presets.item_count:
+		if not _presets.is_item_separator(i) and _presets.get_item_text(i) == sound:
+			at = i
+	_presets.select(at)
+	_delete_button.disabled = at < 0 or _sounds.has(sound)
 
 
 func _add_slider(parent: Control, index: int, color: Color) -> void:
@@ -324,8 +455,7 @@ func _add_slider(parent: Control, index: int, color: Color) -> void:
 
 
 func _on_preset(index: int) -> void:
-	choose_sound(_sounds[index])
-	_readout.text = ""
+	choose_sound(_presets.get_item_text(index))
 
 
 # No control may take the keyboard: A S D F ... must keep playing.

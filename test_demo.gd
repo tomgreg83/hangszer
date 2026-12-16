@@ -268,22 +268,51 @@ func _init() -> void:
 		var sliders: Dictionary = panel._sliders
 		sliders[7].value = 0.25
 		expect("moving a slider turns the knob", is_equal_approx(synth.get_param(7), 0.25))
-		panel.save_path = "user://test_synth_sound.json"
-		panel.save()
-		var hidden: float = synth.get_param(38)    # detune: no slider yet, still part of the sound
-		synth.load_preset("Wind")
-		panel.load_saved()
+		panel.sounds_dir = "user://test_sounds"    # never your own sounds
+		for old in panel.own_sounds():
+			panel.delete_sound(old)
+		panel.list_sounds()
+		var hidden: float = synth.get_param(38)    # detune: no slider on this page, still part of the sound
+		expect("a sound saves under its name and shows in the list", panel.save_sound(" My pad ") == "My pad" and panel.own_sounds() == ["My pad"] and panel._presets.text == "My pad" and not panel._delete_button.disabled)
+		panel.choose_sound("Wind")
+		expect("a ready-made sound cannot be deleted", panel._delete_button.disabled)
+		panel.choose_sound("My pad")
+		expect("picking your sound brings it back", is_equal_approx(synth.get_param(7), 0.25) and is_equal_approx(panel._sliders[7].value, 0.25) and panel._presets.text == "My pad")
 		expect("...including the knobs on other pages", is_equal_approx(synth.get_param(38), hidden))
-		expect("Save then Load brings back the sound", is_equal_approx(synth.get_param(7), 0.25) and is_equal_approx(panel._sliders[7].value, 0.25))
-		var names: PackedStringArray = synth.get_preset_names()
-		panel._presets.select(1)
-		panel._on_preset(1)
-		panel.save()
-		panel._presets.select(3)
-		panel._on_preset(3)
-		panel.load_saved()
-		expect("the preset's name is shown, and saved with the sound", panel._presets.text == names[1], panel._presets.text)
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(panel.save_path))
+		synth.set_param(7, 0.6)
+		panel.save_sound("MY PAD")
+		panel.choose_sound("Wind")
+		panel.choose_sound("MY PAD")
+		expect("the same name replaces it, whatever the capitals", panel.own_sounds() == ["MY PAD"] and is_equal_approx(synth.get_param(7), 0.6), str(panel.own_sounds()))
+		expect("a ready-made name and an empty one are refused", panel.save_sound("wind") == "" and panel.save_sound("  ") == "" and panel.own_sounds().size() == 1)
+
+		# Typing a name must not play the piano.
+		key_event(KEY_A, true)
+		panel.ask_name()
+		expect("opening Save lets a held key go", piano.held.is_empty())
+		key_event(KEY_A, false)
+		panel._name_field.text = ""
+		key_event(KEY_S, true)
+		var typed := InputEventKey.new()
+		typed.keycode = KEY_S
+		typed.physical_keycode = KEY_S
+		typed.unicode = "s".unicode_at(0)
+		typed.pressed = true
+		root.push_input(typed)
+		await process_frame
+		expect("typing a name plays nothing", piano.held.is_empty() and panel._name_field.text.contains("s"), "'%s' %s" % [panel._name_field.text, str(piano.held.keys())])
+		key_event(KEY_S, false)
+		panel._name_field.text = "Second"
+		panel._check_name("Second")
+		panel._name_field.text_submitted.emit("Second")
+		await process_frame
+		expect("Enter saves it", panel.own_sounds() == ["MY PAD", "Second"] and not panel._name_dialog.visible, str(panel.own_sounds()))
+		panel.ask_delete()
+		panel._delete_dialog.get_ok_button().pressed.emit()
+		expect("Delete removes it and leaves the knobs", panel.own_sounds() == ["MY PAD"] and panel._presets.selected == -1 and is_equal_approx(synth.get_param(7), 0.6))
+		panel.delete_sound("MY PAD")
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(panel.sounds_dir))
+		panel.list_sounds()
 
 		# The mouse and a MIDI keyboard play it too.
 		root.size = Vector2i(1152, 648)
