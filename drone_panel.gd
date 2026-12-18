@@ -25,24 +25,20 @@ var _depth: HSlider
 var _shape: OptionButton
 var _seconds: HSlider
 var _moving: Label
-var _places := {}                        # view -> its button
 var _home: OptionButton
+var _composition_row: HBoxContainer
+var _composition_on := false
+var _piece: OptionButton
+var _voices: OptionButton
+var _composition_note: Label
+var _key: OptionButton
 var _sliders := {}                       # title -> [slider, the drone's property]
 
 
 func _ready() -> void:
 	var top := _row()
-	var group := ButtonGroup.new()
-	for view_name in drone.views:
-		var button := _button(top, drone.views[view_name].title, _show_view.bind(view_name))
-		button.toggle_mode = true
-		button.button_group = group
-		button.button_pressed = view_name == drone.view
-		_places[view_name] = button
 	_label(top, "Music")
-	_music = _option(top, ["Wandering", "Progression"], drone.MUSIC.find(drone.music), _set_music)
-	_now = _label(top, "")
-	_chord = _label(top, "")
+	_music = _option(top, ["Progression", "Compositions"], drone.MENU.find(drone.music), _set_music)
 	drone.note_started.connect(_on_note)
 
 	var grid := GridContainer.new()
@@ -61,7 +57,11 @@ func _ready() -> void:
 
 	var switches := _row()
 	_label(switches, "Arpeggio sound")
-	var sounds: Array = Array(drone.arp.get_preset_names())
+	var sounds: Array = []
+	for kind in drone.SOUNDS:
+		sounds.append_array(drone.SOUNDS[kind])
+	if not sounds.has(drone.arp_sound):
+		sounds.append(drone.arp_sound)
 	_option(switches, sounds, sounds.find(drone.arp_sound), func(i): drone.set_arp_sound(sounds[i]))
 	_label(switches, "Home note")
 	_home = _option(switches, NOTE_NAMES, posmod(drone.home_note, 12), _set_home)
@@ -69,6 +69,27 @@ func _ready() -> void:
 	_note_now = _button(switches, "Play a note now", func(): drone.note_now())
 	_button(switches, "Save drone", func(): _now.text = "Drone saved" if drone.save_settings(SAVE_PATH) == OK else "Could not save")
 	_button(switches, "Load drone", _load)
+	_now = _label(switches, "")
+	_chord = _label(switches, "")
+	for shown in [_now, _chord]:    # whatever they say, the row stays as wide
+		shown.custom_minimum_size.x = 110
+		shown.clip_text = true
+		shown.mouse_filter = Control.MOUSE_FILTER_PASS
+
+	_composition_row = _row()    # only with Compositions music
+	_label(_composition_row, "Piece")
+	var pieces: Array = drone.PIECES.keys()
+	_piece = _option(_composition_row, pieces, maxi(pieces.find(drone.piece), 0), func(i): drone.piece = pieces[i])
+	_slider(_composition_row, "Slower", 1.0, 8.0, "slow", 0.1, 80.0)
+	_label(_composition_row, "Voices")
+	_voices = _option(_composition_row, ["1", "2", "3", "4"], drone.voices - 1, func(i): drone.voices = i + 1)
+	_slider(_composition_row, "Transpose", -12.0, 12.0, "transpose", 1.0, 80.0)
+	_label(_composition_row, "Key")
+	_key = _option(_composition_row, ["its own", "the drone's"], maxi(["its own", "the drone's"].find(drone.piece_in_key), 0), func(i): drone.piece_in_key = ["its own", "the drone's"][i])
+	_composition_note = _label(_composition_row, "")
+	_composition_note.clip_text = true
+	_composition_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_show_composition()
 
 	var moves := _row()
 	_label(moves, "Automate knob")
@@ -89,15 +110,22 @@ func _process(_delta: float) -> void:
 	_note_now.disabled = not drone.playing    # there is nothing to add a note to
 	var chord: String = drone.chord_name
 	_chord.text = "%s, %s" % [chord, drone.playing_mode().capitalize()] if drone.playing and chord != "" else ""
+	if _composition_on:
+		var found: Dictionary = drone.piece_key()
+		_composition_note.text = drone.composition_error if drone.composition_error != "" else ("Key: %s (%d%%)" % [found.name, roundi(found.score * 100.0)] if not found.is_empty() else "")
+		_composition_note.tooltip_text = "or %s" % found.other if not found.is_empty() else ""
 
 
 ## Puts the controls where the drone is.
 func refresh() -> void:
-	_places[drone.view].set_pressed_no_signal(true)
 	_home.select(posmod(drone.home_note, 12))
-	_music.select(drone.MUSIC.find(drone.get_setting("music") if drone.get_setting("music") != "" else drone.music))
+	_music.select(drone.MENU.find(drone.get_setting("music") if drone.get_setting("music") != "" else drone.music))
 	for entry in _sliders.values():
 		entry[0].set_value_no_signal(drone.get(entry[1]))
+	_piece.select(maxi(drone.PIECES.keys().find(drone.piece), 0))
+	_voices.select(drone.voices - 1)
+	_key.select(maxi(["its own", "the drone's"].find(drone.piece_in_key), 0))
+	_show_composition()
 
 
 func _load() -> void:
@@ -111,17 +139,24 @@ func _load() -> void:
 	_now.text = "Drone loaded"
 
 
-func _show_view(view_name: String) -> void:
-	drone.set_view(view_name)
-	refresh()
-	state.mode = drone.playing_mode()
-	state.root_note = 48 + posmod(drone.home_note, 12)
-	wants_drone.emit()
 
 
 func _set_music(i: int) -> void:
-	drone.set_music(drone.MUSIC[i])
+	drone.set_music(drone.MENU[i])
+	_show_composition()
 	wants_drone.emit()                       # picking one should be heard
+
+
+## The piece controls always take their place, dimmed when the music is not Compositions, so the page never changes size.
+func _show_composition() -> void:
+	var own: String = drone.get_setting("music")
+	_composition_on = (own if own != "" else drone.music) == "compositions"
+	_composition_row.modulate.a = 1.0 if _composition_on else 0.35
+	for control in _composition_row.get_children():
+		if control is BaseButton:
+			control.disabled = not _composition_on
+		elif control is Range:
+			control.editable = _composition_on
 
 
 func _set_home(i: int) -> void:
@@ -192,21 +227,21 @@ func _option(parent: Control, items: Array, chosen: int, action: Callable) -> Op
 	return option
 
 
-func _plain_slider(parent: Control, low: float, high: float, step: float) -> HSlider:
+func _plain_slider(parent: Control, low: float, high: float, step: float, width := 120.0) -> HSlider:
 	var slider := HSlider.new()
 	slider.min_value = low
 	slider.max_value = high
 	slider.step = step
-	slider.custom_minimum_size.x = 120
+	slider.custom_minimum_size.x = width
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.focus_mode = Control.FOCUS_NONE
 	parent.add_child(slider)
 	return slider
 
 
-func _slider(parent: Control, title: String, low: float, high: float, property: String) -> void:
+func _slider(parent: Control, title: String, low: float, high: float, property: String, step := 0.05, width := 120.0) -> void:
 	_label(parent, title)
-	var slider := _plain_slider(parent, low, high, 0.05)
+	var slider := _plain_slider(parent, low, high, step, width)
 	slider.value = drone.get(property)
-	slider.value_changed.connect(func(v): drone.set(property, v))
+	slider.value_changed.connect(func(v): drone.set(property, type_convert(v, typeof(drone.get(property)))))
 	_sliders[title] = [slider, property]

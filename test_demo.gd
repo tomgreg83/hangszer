@@ -274,14 +274,14 @@ func _init() -> void:
 		panel.list_sounds()
 		var hidden: float = synth.get_param(38)    # detune: no slider on this page, still part of the sound
 		expect("a sound saves under its name and shows in the list", panel.save_sound(" My pad ") == "My pad" and panel.own_sounds() == ["My pad"] and panel._presets.text == "My pad" and not panel._delete_button.disabled)
-		panel.choose_sound("Wind")
+		panel.choose_sound("Flute")
 		expect("a ready-made sound cannot be deleted", panel._delete_button.disabled)
 		panel.choose_sound("My pad")
 		expect("picking your sound brings it back", is_equal_approx(synth.get_param(7), 0.25) and is_equal_approx(panel._sliders[7].value, 0.25) and panel._presets.text == "My pad")
 		expect("...including the knobs on other pages", is_equal_approx(synth.get_param(38), hidden))
 		synth.set_param(7, 0.6)
 		panel.save_sound("MY PAD")
-		panel.choose_sound("Wind")
+		panel.choose_sound("Flute")
 		panel.choose_sound("MY PAD")
 		expect("the same name replaces it, whatever the capitals", panel.own_sounds() == ["MY PAD"] and is_equal_approx(synth.get_param(7), 0.6), str(panel.own_sounds()))
 		expect("a ready-made name and an empty one are refused", panel.save_sound("wind") == "" and panel.save_sound("  ") == "" and panel.own_sounds().size() == 1)
@@ -392,20 +392,21 @@ func _init() -> void:
 		# The drone lives on the same screen.
 		var drone: Node = demo._drone
 		var button: Button = panel._drone_button
-		panel.choose_sound("Slow tide")
+		panel.choose_sound("Harp")
 		var mine: float = synth.get_param(panel._number["I VCF LPF"])
 		button.pressed.emit()
 		await create_timer(3.5).timeout
 		heard = await listen()
 		expect("\"Play drone\" is heard", drone.playing and heard[0] > 0.02 and button.text == "Stop drone", "level %.3f" % heard[0])
-		expect("...in the sound that was picked", panel._presets.text == "Slow tide" and is_equal_approx(drone.get_knob("I VCF LPF"), mine), panel._presets.text)
+		expect("...in the sound that was picked", panel._presets.text == "Harp" and is_equal_approx(drone.get_knob("I VCF LPF"), mine), panel._presets.text)
 		panel.choose_sound("Sweep pad")
 		expect("picking another sound changes the drone", is_equal_approx(drone.get_knob("I VCF LPF"), synth.get_param(panel._number["I VCF LPF"])))
 		button.pressed.emit()
 		expect("stopping leaves the sound alone", not drone.playing and panel._presets.text == "Sweep pad", panel._presets.text)
 		panel.show_page("Drone settings")
-		panel.drone_page._show_view("galaxy")
-		expect("picking a place plays it", drone.playing and drone.view == "galaxy")
+		button.pressed.emit()
+		drone.set_view("galaxy")
+		expect("the drone plays in whatever place it is set to", drone.playing and drone.view == "galaxy")
 		expect("...and the keys take its mode", state.mode == "aeolian", state.mode)
 		tap.call(KEY_4)
 		expect("the drone changes mode with the keys", drone.views[drone.view].mode == "lydian")
@@ -414,7 +415,7 @@ func _init() -> void:
 		expect("a knob turned while it plays changes the drone too", is_equal_approx(drone.get_knob("I VCF LPF"), 0.9))
 		button.pressed.emit()
 		tap.call(KEY_0)
-		panel.drone_page._show_view("galaxy")
+		button.pressed.emit()
 		expect("with all keys free, the drone limits none", drone.playing and piano.allowed.call(49) and label.text.begins_with("All keys"))
 		button.pressed.emit()
 		expect("...and it stays after stopping", not drone.playing and is_equal_approx(synth.get_param(7), 0.9))
@@ -463,6 +464,10 @@ func _init() -> void:
 
 		# Every page of the panel, not just the first, must stay under the piano and inside the window.
 		root.size = Vector2i(1152, 648)
+		drone.set_music("compositions")    # its extra row of controls must fit too
+		panel.drone_page.refresh()
+		expect("the piece controls are live with compositions music", panel.drone_page._composition_on and panel.drone_page._composition_row.visible)
+		var sizes := {}
 		for page in panel.PAGES.keys() + panel.DRONE_PAGES:
 			panel.show_page(page)
 			await process_frame
@@ -470,7 +475,17 @@ func _init() -> void:
 			var box := panel.get_global_rect()
 			var keys_end := piano.get_global_rect().end.y
 			expect("the %s page fits" % page, root.get_visible_rect().encloses(box) and box.position.y > keys_end, "%d x %d from %d, keys end %d" % [box.size.x, box.size.y, box.position.y, keys_end])
+			sizes[page] = box.size
+		var still := sizes.values().all(func(s): return s.is_equal_approx(sizes.values()[0]))
+		expect("the panel is the same size on every page", still, str(sizes))
+		drone.set_music("progression")
+		panel.drone_page.refresh()
+		panel.show_page("Drone settings")
+		await process_frame
+		await process_frame
+		expect("...and whatever the music", panel.get_global_rect().size.is_equal_approx(sizes["Layer I"]), str(panel.get_global_rect().size))
 
+	demo._drone.set_music("progression")
 	demo.free()
 	await create_timer(0.2).timeout    # let the audio thread drop the synth before quitting
 	AudioServer.remove_bus_effect(0, 0)

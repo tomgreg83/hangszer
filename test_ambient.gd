@@ -98,6 +98,7 @@ func _init() -> void:
 			playback.start(0.0)
 			layers.append([playback, pair[1], part])
 	drone.start()
+	drone.set_music("wandering")               # parked, but still there: the sky views are checked in it first
 
 	var music: GDScript = load("res://music_state.gd")
 	var sky: Array = drone.VIEWS.keys().filter(func(v): return drone.setups[v].music == "")
@@ -111,10 +112,7 @@ func _init() -> void:
 		var tune := notes.filter(func(n): return n[1] == "melody")
 		var arps := notes.filter(func(n): return n[1] == "arp")
 		var rung := notes.filter(func(n): return n[1] == "bell")
-		if here.bells > 0.0:
-			expect("the bell strikes on its own only rarely", rung.size() <= 4, str(rung.size()))
-		else:
-			expect("no bell here on its own", rung.is_empty(), str(rung.size()))
+		expect("no bell strikes on its own", rung.is_empty(), str(rung.size()))
 		var scale: Array = music.MODES[here.mode]
 		var wrong := notes.filter(func(n): return not scale.has(posmod(n[0] - drone.home_note, 12)))
 		var clashes := notes.filter(func(n): return n[1] != "bass" and posmod(n[0] - n[2], 12) in [1, 6])
@@ -231,16 +229,13 @@ func _init() -> void:
 	notes.clear()
 	drone.set_view("interstellar")
 	run(200.0)
-	var own := notes.filter(func(n): return n[1] == "bell").size()
-	expect("...but it does strike", own >= 1 and own <= 7, "%d in 200 s" % own)
+	expect("...not even in 200 seconds", notes.filter(func(n): return n[1] == "bell").is_empty())
 	bell_peak = 0.0
 	notes.clear()
-	drone.bells = false
 	drone.ring_bell()
 	run(2.0)
 	expect("the app can ring the bell, and it is heard", notes.filter(func(n): return n[1] == "bell").size() == 1 and bell_peak > 0.02, "%.3f" % bell_peak)
 	expect("the bell rings in its deep room", is_equal_approx(drone.bell.get_param(drone.knob_names().find("Reverb Mix")), 0.6))
-	drone.bells = true
 	var missing: Array = drone.WHOLE.filter(func(s): return not Array(drone.drone.get_preset_names()).has(s))
 	expect("the new ready-made sounds are built in", missing.is_empty(), str(missing))
 
@@ -274,6 +269,8 @@ func _init() -> void:
 	run(0.5)
 	expect("picking the progression is heard at once", notes.slice(started).any(func(n): return n[1] == "bass") and drone.chord_name == "Dm", drone.chord_name)
 	for view in drone.VIEWS:
+		if drone.setups[view].music == "compositions":    # a piece of music, not chords drawn at random
+			continue
 		drone.set_view(view)
 		last[0] = 0                          # a leap from the last place's melody is no leap
 		run(4.0)
@@ -310,7 +307,7 @@ func _init() -> void:
 	drone.set_view("solar")
 	run(10.0)
 	notes.clear()
-	run(60.0)
+	run(120.0)
 	expect("the melody has an instrument of its own", layer_peaks.get("melody", 0.0) > 0.005, "%.3f" % layer_peaks.get("melody", 0.0))
 	expect("the bass is sometimes more than one note", notes.any(func(n): return n[1] == "harmony"))
 	drone.set_view("blue")

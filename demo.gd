@@ -18,7 +18,7 @@ const Look := preload("res://skin.gd")
 const Piano := preload("res://piano.gd")
 const MusicState := preload("res://music_state.gd")
 const EDGE := 24.0                   # the room left around the edges of the window
-const PANEL_ROOM := 300.0            # the height kept free for the synth's panel
+const PANEL_ROOM := 284.0            # the height kept free for the synth's panel
 const KEY_HEIGHT := 4.0              # a white key's length, in widths
 ## The computer keys as a piano: the home row is the white keys, the row above the black ones. By place on the
 ## keyboard, so it works in any layout. The first one plays the leftmost key on the screen.
@@ -108,11 +108,14 @@ func _ready() -> void:
 		_synth_panel.synth = _synth
 		_drone = load("res://ambient_drone.gd").new()
 		add_child(_drone)
+		_drone.set_view("studio")          # the app has one place; the sky views belong to the astronomy app
 		_synth_panel.drone = _drone
 		_synth_panel.state = state
 		_synth_panel.typing.connect(_let_all_go)
 		state.changed.connect(_drone_follows)
-		_drone.mode_changed.connect(func(mode): state.mode = mode)    # ...and the keys change mode with the drone
+		_drone.mode_changed.connect(func(mode):    # ...and the keys change mode and key with the drone
+			state.mode = mode
+			state.root_note = 48 + _drone.playing_key())
 		layer.add_child(_synth_panel)
 		add_child(load("res://hover_turn.gd").new())
 		_synth_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, int(EDGE))

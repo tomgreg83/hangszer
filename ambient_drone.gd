@@ -16,6 +16,7 @@ signal mode_changed(mode: String)    # the progression has moved to another mode
 signal note_glided(from_note: int, to_note: int, seconds: float, part: String)    # a held note starts to slide
 
 const MusicState := preload("music_state.gd")    # beside this file, wherever the two are copied to
+const Midi := preload("midi_file.gd")
 
 ## Laid over whichever sound is chosen: each note sweeps left and right on its own, the two layers sit apart, and the
 ## echoes bounce from side to side.
@@ -26,6 +27,14 @@ const SPACE := {
 ## The drone's own sound: a ready-made one with these knobs turned (positions, 0 to 1). The filters are opened, so that
 ## the slow movement in the overtones is heard even on low notes.
 const DEEP := "Deep swell"
+## The sounds the demo app offers, by kind: a few of each. The engine has more (32 ready-made ones, which the plug-in
+## still lists); these are the ones worth choosing from while the foundations are being tuned.
+const SOUNDS := {
+	"Pads": ["Deep swell", "Sweep pad", "Deep pad", "Wide strings"],
+	"Leads": ["Sine lead", "Hollow lead", "Neon lead", "Brass"],
+	"Percussion": ["Gong", "Great gong", "Iron bells", "Temple bell"],
+	"Instruments": ["Harp", "Flute", "Electric piano", "Glass harp"],
+}
 const DEEP_FROM := "Slow swell"
 const DEEP_KNOBS := {
 	"I VCO Saw": 0.9, "I VCO Square": 0.7, "II VCO Saw": 0.7, "II VCO Square": 0.6, "I VCF HPF": 0.0,
@@ -107,9 +116,22 @@ const PLACES := {
 	"time": { "home": 33, "music": "progression", "pedal": true, "rhythm": true, "after": 32.0, "echo": 0.4, "rhythm_db": -4.0,
 			"sound": "Deep strings", "melody_sound": "Far lead", "melody_db": -7.0, "stretch": 3.0,
 			"shaker": "................", "pulse": "x.xx.x.xx.x.x.x.", "raise": 1 },
+	"studio": { "sound": "", "melody_sound": "" },    # the app's one place: every voice on the one sound picked on the panel
 }
 ## What set_music() takes.
-const MUSIC := ["wandering", "progression"]
+const MUSIC := ["wandering", "progression", "compositions"]
+## What an app or a person is offered. "wandering" (a few bass notes taking turns under a now and then melody note) is
+## parked: it still works when asked for, and its code is kept, but nothing offers it and it is not the default.
+const MENU := ["progression", "compositions"]
+## Compositions music, for "compositions": pieces of music, as MIDI files in the first of MIDI_FOLDERS that has them. Only music
+## that is free to use, or that is his own, belongs here. `channels` are the ones of the file that hold the music itself (the others double it in other octaves).
+const PIECES := {
+	"Composition 1": { "file": "whistle-20261217-180120.mid", "channels": [] },
+}
+const MIDI_FOLDERS := ["res://midi", "user://midi"]
+const COMPOSITION_ID := 9000
+const COMPOSITION_LEVEL := { "top": 0.85, "bass": 0.8, "inner": 0.65 }    # how hard each voice is struck, before the file's own touch
+const COMPOSITION_PART := { "top": "melody", "bass": "bass", "inner": "chord" }
 ## Chords are written by name as if the home note were D, and move with it. These are the qualities a name may end in.
 const QUALITIES := { "": [0, 4, 7], "m": [0, 3, 7], "dim": [0, 3, 6], "aug": [0, 4, 8], "sus2": [0, 2, 7],
 		"sus4": [0, 5, 7], "7": [0, 4, 7, 10], "m7": [0, 3, 7, 10], "maj7": [0, 4, 7, 11] }
@@ -118,12 +140,11 @@ const NOTE_NAMES := ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb",
 const WAVES := ["sine", "triangle", "rise", "fall", "square", "random"]
 ## The settings that belong to the whole drone rather than to one view, saved with the rest.
 const SAVED := ["music", "own_home", "pace", "arp_bpm", "drone_sound", "arp_sound", "drone_db", "arp_db", "bell_db",
-		"melody", "bells", "gliding", "glide_length", "phaser", "phaser_speed", "phaser_strength"]
+		"melody", "gliding", "glide_length", "phaser", "phaser_speed", "phaser_strength", "piece", "slow", "voices", "transpose", "piece_in_key"]
 
 ## One per thing the app can be looking at. `bass` and `melody` are steps of the mode (0 = home), `bright` is in
 ## octaves of the Brilliance knob, `room` is added to Reverb Mix, `arp` is how loud the arpeggios are (0 to 1). `phase`
-## is the phaser's sweeps a second, `bells` the seconds between bell strikes
-## (0 for none), `glide` how likely a change of note is to slide, `glide_seconds` how long it takes.
+## is the phaser's sweeps a second, `glide` how likely a change of note is to slide, `glide_seconds` how long it takes.
 ## For the progression: `tempo` in beats a minute, `chord_beats` how long a chord lasts, and `chords`, the modes this
 ## place drifts between with the chords each draws from at random. The first chord of a list is its home.
 ## `waves` are knobs that keep moving while this view is up: [synth, knob, shape, how far, seconds for one swing].
@@ -132,26 +153,26 @@ const VIEWS := {
 			"tempo": 54.0, "chord_beats": 8, "chords": { "dorian": ["Dm", "G", "C"],
 					"mixolydian": ["D", "C", "G", "Am"], "ionian": ["D", "G", "A", "Bm"] },
 			"melody_from": 14, "melody_to": 23, "bright": 0.0, "room": 0.0, "arp": 0.0,
-			"phase": 0.08, "glide": 0.2, "glide_seconds": 0.25, "bells": 75.0,
+			"phase": 0.08, "glide": 0.2, "glide_seconds": 0.25,
 			"waves": [["drone", "I VCF LPF", "sine", 0.13, 14.0], ["drone", "II VCF LPF", "sine", 0.15, 23.0],
 					["drone", "II VCA Level", "sine", 0.25, 19.0], ["drone", "I VCF RES L", "sine", 0.08, 31.0]] },
 	"interstellar": { "title": "Interstellar", "mode": "lydian", "bass": [0, 1, -3], "bass_seconds": 30.0, "gap": 10.0,
 			"tempo": 50.0, "chord_beats": 8, "chords": { "lydian": ["D", "E", "C#m"], "ionian": ["D", "G", "A", "Bm"] },
 			"melody_from": 16, "melody_to": 27, "bright": 0.35, "room": 0.12, "arp": 0.0,
-			"phase": 0.05, "glide": 0.3, "glide_seconds": 0.35, "bells": 55.0,
+			"phase": 0.05, "glide": 0.3, "glide_seconds": 0.35,
 			"waves": [["drone", "I VCF LPF", "sine", 0.13, 26.0], ["drone", "II VCF LPF", "triangle", 0.14, 41.0],
 					["drone", "II VCA Level", "sine", 0.25, 33.0], ["drone", "II PWM Depth", "sine", 0.1, 19.0]] },
 	"galaxy": { "title": "Galaxy and beyond", "mode": "aeolian", "bass": [0, -2, -4], "bass_seconds": 34.0, "gap": 13.0,
 			"tempo": 46.0, "chord_beats": 8, "chords": { "aeolian": ["Dm", "Bb", "Gm", "Am"], "dorian": ["Dm", "G", "C"] },
 			"melody_from": 11, "melody_to": 21, "bright": -0.4, "room": 0.2, "arp": 0.0,
-			"phase": 0.035, "glide": 0.4, "glide_seconds": 0.45, "bells": 95.0,
+			"phase": 0.035, "glide": 0.4, "glide_seconds": 0.45,
 			"waves": [["drone", "I VCF LPF", "sine", 0.1, 47.0], ["drone", "II VCF LPF", "sine", 0.12, 71.0],
 					["drone", "II VCA Level", "sine", 0.25, 43.0], ["drone", "Drift", "random", 0.25, 11.0],
 					["drone", "Delay Mix", "triangle", 0.12, 53.0]] },
 	"center": { "title": "Galactic centre", "mode": "phrygian", "bass": [0, -2, 1], "bass_seconds": 20.0, "gap": 12.0,
 			"tempo": 76.0, "chord_beats": 16, "chords": { "phrygian": ["Dm", "Eb", "Cm"], "locrian": ["Ddim", "Eb", "Gm", "Cm"] },
 			"melody_from": 14, "melody_to": 21, "bright": 0.1, "room": 0.05, "arp": 1.0,
-			"phase": 0.14, "glide": 0.1, "glide_seconds": 0.2, "bells": 0.0,
+			"phase": 0.14, "glide": 0.1, "glide_seconds": 0.2,
 			"waves": [["drone", "I VCF LPF", "sine", 0.12, 11.0], ["drone", "II VCF LPF", "sine", 0.14, 17.0],
 					["drone", "I VCF RES L", "sine", 0.07, 13.0], ["drone", "II VCA Level", "sine", 0.2, 13.0],
 					["arp", "I VCF LPF", "triangle", 0.15, 13.0], ["arp", "Delay Feedback", "sine", 0.1, 29.0]] },
@@ -159,15 +180,23 @@ const VIEWS := {
 	"blue": { "title": "Blue memory", "mode": "ionian", "bass": [0, -2, -3], "bass_seconds": 24.0, "gap": 8.0,
 			"tempo": 72.0, "chord_beats": 6, "chords": { "ionian": ["D", "G", "Bm", "F#m", "A", "Dsus2", "Dsus4"] },
 			"melody_from": 18, "melody_to": 28, "bright": 0.35, "room": 0.2, "arp": 0.0,
-			"phase": 0.04, "glide": 0.2, "glide_seconds": 0.25, "bells": 0.0,
+			"phase": 0.04, "glide": 0.2, "glide_seconds": 0.25,
 			"waves": [["drone", "I VCF LPF", "sine", 0.1, 10.0], ["drone", "II VCF LPF", "sine", 0.12, 23.0],
 					["drone", "II VCA Level", "sine", 0.2, 31.0]] },
 	"time": { "title": "Time", "mode": "aeolian", "bass": [0, -2, -4], "bass_seconds": 30.0, "gap": 12.0,
 			"tempo": 76.0, "chord_beats": 16, "chords": { "aeolian": ["Dm", "Dsus2", "Dsus4"], "ionian": ["D", "Dsus4", "Dsus2"] },
 			"melody_from": 21, "melody_to": 28, "bright": 0.2, "room": 0.1, "arp": 0.0,
-			"phase": 0.05, "glide": 0.15, "glide_seconds": 0.25, "bells": 0.0,
+			"phase": 0.05, "glide": 0.15, "glide_seconds": 0.25,
 			"waves": [["drone", "I VCF LPF", "sine", 0.1, 6.3], ["drone", "II VCF LPF", "sine", 0.13, 25.3],
 					["drone", "II VCA Level", "sine", 0.2, 50.5]] },
+	# The demo app's one place, which is not a place in the sky: whatever music is chosen, on the one sound picked on the
+	# panel, with a reverb that comes and goes. The views above belong to the astronomy app.
+	"studio": { "title": "Studio", "mode": "aeolian", "bass": [0, -2, -4], "bass_seconds": 30.0, "gap": 12.0,
+			"tempo": 60.0, "chord_beats": 8, "chords": { "aeolian": ["Dm", "Bb", "Gm", "Am"], "dorian": ["Dm", "G", "C"] },
+			"melody_from": 21, "melody_to": 28, "bright": 0.2, "room": 0.3, "arp": 0.0,
+			"phase": 0.04, "glide": 0.15, "glide_seconds": 0.25,
+			"waves": [["drone", "I VCF LPF", "sine", 0.1, 17.0], ["drone", "II VCF LPF", "sine", 0.12, 29.0],
+					["drone", "Reverb Mix", "sine", 0.15, 37.0]] },
 }
 const BUS := "Ambient drone"             # the audio bus with the phaser on it
 const BASS_ID := 1000
@@ -187,7 +216,25 @@ const ARP_STEP := 0.5                    # in beats
 const ARP_SHAPES := [[0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 1, 3, 2, 4, 3, 1], [0, 1, 2, 4, 3, 2, 4, 1]]
 
 @export_group("Music")
-@export_enum("wandering", "progression") var music := "wandering"
+@export_enum("progression", "compositions", "wandering") var music := "progression"
+@export_group("Compositions music")
+## One of PIECES. Changing it starts it again from the beginning.
+@export var piece := "Composition 1"
+## How many times slower than written. Everything stays in step: notes and gaps are stretched alike.
+@export_range(1.0, 8.0) var slow := 4.0
+## How many voices sound at once (1 to 4): the top line, then the bass, then up to two inner ones.
+@export_range(1, 4) var voices := 2
+## Moves the piece up or down by semitones, to fit a key. Added to what "the drone's" key does.
+@export_range(-24, 24) var transpose := 0:
+	set(value):
+		transpose = value
+		_key_moved()
+## "its own": the piece sounds in the key it was written in. "the drone's": it moves the shortest way to the drone's home
+## note, which is `home_note`, keeping its mode.
+@export_enum("its own", "the drone's") var piece_in_key := "its own":
+	set(value):
+		piece_in_key = value
+		_key_moved()
 @export_group("Key")
 ## MIDI note of the lowest home note. Every view shares it, so a change of view only moves a few notes. 38 = D2.
 @export var home_note := 38
@@ -202,7 +249,6 @@ const ARP_SHAPES := [[0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 1, 3, 2, 4, 3, 1], [0, 1, 
 @export var drone_db := -9.0
 @export var arp_db := -14.0
 @export var melody := true
-@export var bells := true
 @export var bell_sound := "Bright bell"
 @export var bell_db := -10.0
 @export_group("Glide")
@@ -275,7 +321,6 @@ var _bass_left := 0.0
 var _melody_left := 0.0
 var _melody_held := 0.0
 var _releases := []                      # [seconds left, note id, synth]
-var _bell_left := 0.0
 var _count_bell := 0
 var _count := 0
 var _arp_step := -1
@@ -290,6 +335,18 @@ var _pad := []                           # the held chord notes: [note id, key s
 var _degree := 0                         # where the walking melody is, in steps of the scale
 var _direction := 1
 var _count_pad := 0
+var _piece_notes := {}                   # piece -> its notes, read once
+var _piece_keys := {}                    # piece -> its key, found once
+var _composition := []                         # the notes being played, split into voices; see midi_file.gd
+var _composition_key := []                     # [piece, voices] they were made for
+var _composition_clock := 0.0                  # where the piece is, in seconds of the file as written
+var _composition_next := 0
+var _composition_held := []                    # [clock when it ends, note id, synth]
+var _composition_count := 0
+var _composition_wait := 0.0                   # seconds of quiet before the piece starts again
+var _composition_lead := []                    # the melody note that may still slide on: [note id, note struck, its entry in _composition_held]
+var _composition_lead_open := false
+var composition_error := ""                    # why there is no music, or ""
 
 
 func _ready() -> void:
@@ -559,7 +616,6 @@ func start() -> void:
 	_melody_left = 6.0 / pace
 	_melody_held = 0.0
 	_melody_id = 0
-	_bell_left = 9.0 / pace
 	_moved = false
 	_slides.clear()
 	_arp_step = -1
@@ -567,6 +623,7 @@ func start() -> void:
 	_restart_progression()
 	_beats_left = 0.0
 	_degree = views[view].melody_from + 3
+	_composition_key = []
 
 
 ## Lets every note die away. The players keep running so the tails are heard.
@@ -574,6 +631,7 @@ func stop() -> void:
 	if not playing:
 		return
 	playing = false
+	_stop_composition()
 	_release_harmony()
 	_stop_rumble()
 	_rhythm_in = 0.0
@@ -605,9 +663,11 @@ func set_view(name: String) -> void:
 		_bass_left = 0.0
 		_beats_left = 0.0
 	_move_now()
+	_stop_composition()
+	_composition_key = []    # a piece starts again from its beginning
 	if _music() != was:
 		_bass_left = 0.0
-		mode_changed.emit(playing_mode())
+	mode_changed.emit(playing_mode())    # whatever plays along takes the new place's mode and key
 
 
 ## Changes the mode a view is played in. If that view is up, the music moves over at once.
@@ -622,6 +682,8 @@ func set_mode(mode: String, of_view := view) -> void:
 
 ## The mode being played now: the view's own, or wherever the progression has drifted.
 func playing_mode() -> String:
+	if _music() == "compositions" and not piece_key().is_empty():
+		return piece_key().mode
 	return _mode if _music() == "progression" else views[view].mode
 
 
@@ -634,7 +696,7 @@ func _home_of(of_view: String) -> int:
 	return setups[of_view].home if setups[of_view].home != 0 else own_home
 
 
-## "wandering" or "progression". What was playing lets go and the other starts at once.
+## "progression" or "compositions" (or the parked "wandering"). What was playing lets go and the other starts at once.
 func set_music(name: String) -> void:
 	if not MUSIC.has(name) or name == _music():
 		return
@@ -642,6 +704,8 @@ func set_music(name: String) -> void:
 		setups[view].music = name
 	else:
 		music = name
+	_stop_composition()
+	_composition_key = []
 	_release_pad()
 	_release_harmony()
 	_bass_index = -1
@@ -692,8 +756,8 @@ func _will_glide() -> bool:
 
 
 ## Slides a held voice to another note. The key stays the one that was struck; only its bend moves, along an S curve.
-func _slide(id: int, key: int, note: int, part: String) -> void:
-	var seconds := maxf(0.08, views[view].glide_seconds * glide_length / pace)
+func _slide(id: int, key: int, note: int, part: String, length := -1.0) -> void:
+	var seconds := maxf(0.08, views[view].glide_seconds * glide_length / pace) if length < 0.0 else length
 	var from: float = _slides[id].bend if _slides.has(id) else 0.0
 	var synth: AudioStream = _melody_synth if part == "melody" else _low()
 	_slides[id] = { "from": from, "to": float(note - key), "at": 0.0, "long": seconds, "bend": from, "sent": 0.0, "synth": synth }
@@ -773,7 +837,12 @@ func advance(delta: float) -> void:
 		_melody_held -= delta
 		if _melody_held <= 0.0:
 			_end_melody()
-	if _music() == "progression":
+	var kind := _music()
+	if kind != "compositions" and not _composition_held.is_empty():
+		_stop_composition()
+	if kind == "compositions":
+		_move_composition(delta)
+	elif kind == "progression":
 		var beats: float = delta * views[view].tempo * pace / 60.0
 		_beats_left -= beats
 		if _beats_left <= 0.0:
@@ -788,11 +857,6 @@ func advance(delta: float) -> void:
 		_melody_left -= delta
 		if _melody_left <= 0.0:
 			_next_melody()
-	if bells and views[view].bells > 0.0:
-		_bell_left -= delta
-		if _bell_left <= 0.0:
-			ring_bell()
-			_bell_left = views[view].bells * _random.randf_range(0.6, 1.5) / pace
 	if views[view].arp > 0.0:
 		_next_arp()
 	else:
@@ -822,6 +886,8 @@ func _shape_sound(t: float) -> void:
 
 
 func _put(part: String, knob: String, t: float) -> void:
+	if not _base[part].has(knob):    # a sound is loaded into this part only when it is first wanted
+		return
 	var position: float = _base[part][knob]
 	if part == "drone":
 		match knob:
@@ -1135,23 +1201,18 @@ func _new_phrase() -> void:
 			_phrase.append([[1, 1, 1, -1, -1, 0][_random.randi() % 6], beats * stretch])
 
 
-## Call this when something is selected in the app: one bell strike in a deep room. With no key, one that sits well over
-## the bass; pass a key to give different things their own notes.
-## The bell sounds two octaves and a fifth above the key.
+## Call this when something is selected in the app: one bell strike in a deep room. The bell never rings on its own. With
+## no key, it is the bass note (or the home note before there is one); pass a key to give different things their own notes.
+## The bell sounds two octaves above the key.
 func ring_bell(key := 0) -> void:
 	if key == 0:
-		var choices: Array[int] = []
-		for degree in range(0, 9):
-			var note := MusicState.degree_to_note(home_note, playing_mode(), degree)
-			if bass_note == 0 or _fits(note):
-				choices.append(note)
-		key = choices[_random.randi() % choices.size()]
+		key = bass_note if bass_note != 0 else home_note
 	_count_bell += 1
 	var id := BELL_ID + _count_bell % 8
 	if play_out_loud and not bell_player.playing:    # it can be rung before the drone has ever started
 		bell_player.play()
 	bell.note_on(id, key, 0.8)
-	_releases.append([_random.randf_range(1.5, 4.0), id, bell])
+	_releases.append([3.0, id, bell])
 	note_started.emit(key + 24, "bell")
 
 
@@ -1192,6 +1253,144 @@ func _next_arp() -> void:
 		var second: int = notes[[4, 2, 3, 1][next / 3 % 4]] + 12
 		arp.note_on_beat(ARP_ID + 100 + next % 16, second, 0.3, ARP_STEP, ARP_STEP * 2.0)
 		note_started.emit(second, "arp")
+
+
+# Compositions music: a MIDI file, slowed down and cut to a few voices, played on the same synths as the other music.
+
+## The first MIDI_FOLDERS that has this file, or "".
+func _find_midi(file: String) -> String:
+	for folder in MIDI_FOLDERS:
+		if FileAccess.file_exists(folder.path_join(file)):
+			return folder.path_join(file)
+	return ""
+
+
+## Reads the piece and splits it into voices. Sets `composition_error` if there is nothing to play.
+## The notes of a piece, read once. Sets `composition_error` and gives [] if there is no file.
+func _notes_of(name: String) -> Array:
+	if not _piece_notes.has(name):
+		var entry = PIECES.get(name)
+		var path := _find_midi(entry.file) if entry else ""
+		if path == "":
+			composition_error = "No MIDI file for %s: put %s in a midi folder" % [name, entry.file if entry else "its file"]
+			return []
+		_piece_notes[name] = Midi.read(path, entry.channels)
+	return _piece_notes[name]
+
+
+## The key of the piece picked (see Midi.detect_key), or {} if it cannot be read.
+func piece_key() -> Dictionary:
+	if not _piece_keys.has(piece):
+		var notes := _notes_of(piece)
+		if notes.is_empty():
+			return {}
+		_piece_keys[piece] = Midi.detect_key(notes)
+	return _piece_keys[piece]
+
+
+## The note the key being played is on, 0 (C) to 11: the piece's, moved if it follows the drone, or the drone's home note.
+func playing_key() -> int:
+	var key := piece_key() if _music() == "compositions" else {}
+	return posmod(key.tonic + _key_shift(key) + transpose, 12) if not key.is_empty() else posmod(home_note, 12)
+
+
+## Semitones the piece is moved to be in the drone's key: the shortest way, up or down.
+func _key_shift(key: Dictionary) -> int:
+	if key.is_empty() or piece_in_key != "the drone's":
+		return 0
+	var up := posmod(home_note - key.tonic, 12)
+	return up if up <= 6 else up - 12
+
+
+## Whatever plays along (the keys) should hear that the key has moved.
+func _key_moved() -> void:
+	if playing and _music() == "compositions":
+		mode_changed.emit(playing_mode())
+
+
+func _prepare_composition() -> void:
+	_composition_key = [piece, voices]
+	_composition = []
+	composition_error = ""
+	var notes := _notes_of(piece)
+	if notes.is_empty():
+		return
+	_composition = Midi.split(notes, voices)
+	if _composition.is_empty():
+		composition_error = "%s has no notes to play" % piece
+
+
+func _move_composition(delta: float) -> void:
+	if _composition_key != [piece, voices]:
+		var same_piece: bool = not _composition_key.is_empty() and _composition_key[0] == piece
+		_stop_composition()
+		_prepare_composition()
+		if same_piece:    # another number of voices: carry on where it is
+			_composition_next = _composition.size()
+			for i in _composition.size():
+				if _composition[i].start >= _composition_clock:
+					_composition_next = i
+					break
+		else:
+			_composition_clock = 0.0
+			_composition_next = 0
+		_composition_wait = 0.0
+		mode_changed.emit(playing_mode())
+	if _composition.is_empty():
+		return
+	if _composition_wait > 0.0:
+		_composition_wait -= delta
+		if _composition_wait <= 0.0:
+			_composition_clock = 0.0
+			_composition_next = 0
+		return
+	_composition_clock += delta * pace / slow
+	for held in _composition_held.duplicate():
+		if _composition_clock >= held[0]:
+			held[2].note_off(held[1])
+			_slides.erase(held[1])
+			_composition_held.erase(held)
+	while _composition_next < _composition.size() and _composition[_composition_next].start <= _composition_clock:
+		_strike_composition(_composition[_composition_next])
+		_composition_next += 1
+	if _composition_next >= _composition.size() and _composition_held.is_empty():
+		_composition_wait = 8.0 / pace    # the piece is over: a pause, then again
+
+
+func _strike_composition(n: Dictionary) -> void:
+	var note: int = n.note + transpose + _key_shift(piece_key())
+	if note < 0 or note > 127:
+		return
+	var seconds: float = clampf(n.glide * slow / pace * 0.5, 0.4, 3.0)    # half the time since the last note, slowed
+	if n.role == "top" and not _composition_lead.is_empty() and _composition_lead_open and gliding != 2:
+		_slide(_composition_lead[0], _composition_lead[1], note, "melody", seconds)    # the held note slides on to this one
+		_composition_lead[2][0] = n.end + (0.4 if n.legato else 0.0)
+		_composition_lead_open = n.legato
+		note_started.emit(note, "melody")
+		return
+	var synth: AudioStream = _lead_synth() if n.role == "top" else _low()
+	_composition_count += 1
+	var id := COMPOSITION_ID + _composition_count % 200
+	_slides.erase(id)
+	synth.note_on(id, note, (0.7 + 0.3 * n.velocity) * COMPOSITION_LEVEL[n.role])
+	var held := [n.end + (0.4 if n.legato and gliding != 2 else 0.0), id, synth]    # a note that leads on is held a little longer
+	_composition_held.append(held)
+	if n.role == "top":
+		_melody_synth = synth
+		_composition_lead = [id, note, held]
+		_composition_lead_open = n.legato
+	if n.role == "bass":
+		bass_note = note
+	note_started.emit(note, COMPOSITION_PART[n.role])
+
+
+func _stop_composition() -> void:
+	for held in _composition_held:
+		held[2].note_off(held[1])
+		_slides.erase(held[1])
+	_composition_held.clear()
+	_composition_lead = []
+	_composition_lead_open = false
 
 
 # The added layers.

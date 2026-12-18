@@ -23,7 +23,7 @@ Paths are from the Godot project folder (`godot/` in the app). `res://` is that 
 |---|---|
 | `synth.gdextension` | Tells Godot where the library is. It expects `res://bin/`; edit its paths if put elsewhere. |
 | `bin/libsynth.windows.template_debug.x86_64.dll` | The engine for Windows. Not in git: see below. |
-| `ambient_drone.gd` + `music_state.gd` | The drone. Keep the two side by side. `layer_pages.gd` is demo only. |
+| `ambient_drone.gd` + `music_state.gd` + `midi_file.gd` | The drone. Keep the three side by side. `layer_pages.gd` is demo only. |
 | `modal_instrument.gd` (optional) | VR keys played by touch (`finger` group). It loads `res://music_state.gd` by that exact path. |
 
 The file headers say AGPL: that binds other people. Tamas owns GT83 and may use it in Physis on any terms; leave the headers in.
@@ -75,7 +75,7 @@ if ClassDB.class_exists("SynthStream"):
 	drone = load("res://ambient_drone.gd").new()
 	add_child(drone)
 	drone.load_settings("res://drone.json")   # optional: what was set and saved in the demo (user://my_drone.json)
-	drone.set_music("progression")      # or "wandering"
+	drone.set_music("progression")      # or "wandering", or "compositions" (a MIDI piece from res://midi/)
 	drone.start()                       # stop() lets it die away
 ```
 | Call | For |
@@ -85,7 +85,7 @@ if ClassDB.class_exists("SynthStream"):
 | `note_now()` | A melody note now, for something worth noticing |
 | `set_knob` / `glide_knob` / `sway_knob` (name, position 0..1) | Let data shape the sound |
 | `pace`, `set_home()`, `set_mode()` | Speed, key, mode |
-| `drone_db`, `arp_db`, `bell_db`, `melody`, `bells`, `phaser` | Levels and parts. It sets its players' volume every frame, so change these, not the players |
+| `drone_db`, `arp_db`, `bell_db`, `melody`, `phaser` | Levels and parts. It sets its players' volume every frame, so change these, not the players |
 | signals `note_started`, `note_glided`, `mode_changed` | Visuals that move with the sound |
 
 A sound of the app's own (feedback blips, played notes), with one synth for each kind of sound:

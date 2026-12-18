@@ -425,17 +425,17 @@ and set there, also while it plays. `test_ambient.gd` checks it without speakers
 var drone = preload("res://ambient_drone.gd").new()
 add_child(drone)
 drone.start()
-drone.set_view("interstellar")                 # "solar", "interstellar", "galaxy", "center", "blue", "time"
+drone.set_view("interstellar")                 # "solar", "interstellar", "galaxy", "center", "blue", "time" (and "studio", the demo app's one place: it sends mode_changed, so anything playing along follows)
 drone.set_mode("lydian")                       # this view in another mode, at once
 drone.set_home(41)                             # another key: the lowest home note
-drone.set_music("progression")                 # or "wandering", which it starts with
+drone.set_music("progression")                 # or "wandering", which it starts with, or "compositions" (a MIDI piece)
 drone.mode_changed.connect(func(mode): pass)   # the progression drifted to another mode; also drone.playing_mode()
 drone.set_knob("I VCF LPF", 0.6)               # any knob in section 8, by name, position 0..1
 drone.glide_knob("Reverb Mix", 0.8, 5.0)       # ...there over 5 seconds
 drone.sway_knob("II VCA Level", 0.2, 30.0, "triangle")   # ...or keep it moving: sine triangle rise fall square random
 drone.note_now()                               # a melody note at once, for something worth noticing
 drone.ring_bell()                              # something was selected: one bright strike in a deep room
-drone.set_bell_sound("Temple bell")            # or "Bright bell"; also drone.bell_db, drone.bells (on its own too)
+drone.set_bell_sound("Temple bell")            # or "Bright bell"; also drone.bell_db. The bell never rings on its own
 drone.gliding = 1                              # 0 as each view likes, 1 always, 2 never; drone.glide_length
 drone.phaser_speed = 2.0                       # also drone.phaser (on/off) and drone.phaser_strength
 drone.note_glided.connect(func(from, to, seconds, part): pass)
@@ -450,7 +450,7 @@ drone.save_settings("user://my_drone.json")    # everything; load_settings() tak
 - **Places and drones** (`VIEWS`): four places in the sky, and two to go to: `blue` ("Blue memory": C#, slow waltz,
   chords, no rhythm) and `time` ("Time": low A held, 76 a minute, rhythm after half a minute).
 - **Layers**, each with its own synth: bass (sometimes two or three notes) and chords; melody (`melody_sound`); rumble;
-  great gong; bells; rhythm rows deep hit, soft drum, shaker and pulse (with its echo). The rhythm is placed by the
+  great gong; rhythm rows deep hit, soft drum, shaker and pulse (with its echo). The rhythm is placed by the
   engine's beat clock (`note_on_beat`), so frames cannot make it stumble. What each view switches on is `PLACES`; every
   setting is in `SETUP`. The panel's **Layers** and **Rhythm** tabs (`layer_pages.gd`) set them.
 - In the progression the melody keeps one short phrase and plays it again over each chord, changing its end now and then.
@@ -462,6 +462,21 @@ drone.save_settings("user://my_drone.json")    # everything; load_settings() tak
   `"progression"`: chords in time (`tempo`, `chord_beats`), drawn at random, the root in the bass and the other notes
   held above, each moving as little as it can, under a melody that walks the scale a step at a time. Every few chords
   it drifts to another of the view's modes, starting on that mode's home chord.
+- **A third kind, `"compositions"` (working name):** a piece of music from a MIDI file, slowed down and cut to a few voices,
+  played on the same synths as the rest (the bass and inner voices on the low synth, the top line on the melody's), so the
+  Layers tab and the phaser apply. The `"compositions"` view plays it in the sounds of `"time"`. A piece that is a single
+  line gets a bass and inner voices made under it from one chord a phrase (`Midi.harmonize`), and notes that lead on
+  into each other slide instead of being struck again. `piece` is a key of `PIECES` (a file name and the MIDI channels that hold the music),
+  `slow` is how many times slower than written (1 to 8), `voices` how many sound at once (1 to 4: the top line, then the
+  bass, then up to two inner ones), `transpose` moves it by semitones. It plays in its own key and mode, not the view's, and
+  starts again after a pause. **Key detection:** `piece_key()` gives `{ tonic, mode, name, score, other }` for the piece
+  (`Midi.detect_key(notes)` does it for any notes: the 12 notes' held time against every mode of every tonic, major and
+  minor being ionian and aeolian; a piece that modulates fits several about as well, so check `score`). In compositions
+  music `playing_mode()` is the piece's mode and `playing_key()` its tonic (0 is C), and `mode_changed` is sent when it
+  starts or the key moves, so the demo's keys take both. `piece_in_key = "the drone's"` moves the piece the shortest way
+  to `home_note`. The files are looked for in `res://midi/`, then `user://midi/`. **They are not in git**
+  (`midi/` is ignored): copy them in yourself, and use only music that is free to use or your own. `midi_file.gd` reads and splits
+  any MIDI file; `composition_error` says why nothing plays. Add a piece by adding it to `PIECES`.
 - **Adding chords:** write their names in a view's `chords` in `VIEWS`, under the mode they belong to, as if the home
   note were D (they move with it). A name is a root (`C`, `F#`, `Bb`) and one of `QUALITIES`: nothing (major), `m`,
   `dim`, `aug`, `sus2`, `sus4`, `7`, `m7`, `maj7`. The first one in a list is its home. A chord from outside the mode
@@ -475,7 +490,7 @@ drone.save_settings("user://my_drone.json")    # everything; load_settings() tak
   Portamento is not used: it slides from whatever was played last, in any part, and its time depends on the distance.
 - Add `"arp"` as the last argument to reach the arpeggios' synth instead of the drone's.
 
-**Moving it into another Godot project:** copy `ambient_drone.gd` and `music_state.gd` (keep them side by side), and
+**Moving it into another Godot project:** copy `ambient_drone.gd`, `music_state.gd` and `midi_file.gd` (keep them side by side), and
 `synth.gdextension` with the libraries it lists in `bin/`. A Windows library is built by GitHub or with `scons` there;
 only debug builds are listed, so an exported app needs release builds too.
 

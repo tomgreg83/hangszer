@@ -9,3 +9,5 @@ bin/
 *.o
 .sconsign.dblite
 engine/presets_local.inc
+# music files for the drone: copy them here yourself, never push them
+midi/

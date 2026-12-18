@@ -56,7 +56,6 @@ func _layers() -> void:
 	_button(low, "Strike", func(): drone.strike_gong())
 
 	var more := _row()
-	_check(more, "Bells", func(): return drone.bells, func(on): drone.bells = on)
 	_button(more, "Ring", func(): drone.ring_bell())
 	_setting_slider(more, "Sweep depth", "sweep_depth", 0.0, 2.0)
 	_setting_slider(more, "Sweep speed", "sweep_speed", 0.25, 4.0)

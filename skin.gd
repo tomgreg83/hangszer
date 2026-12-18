@@ -17,7 +17,7 @@ const FONT := preload("res://plugin/fonts/texgyreheros-regular.otf")
 const BOLD := preload("res://plugin/fonts/texgyreheros-bold.otf")
 const BRUSH_SIZE := Vector2i(1280, 384)    # wider and taller than the panel, so no seam shows
 const TitleArt := preload("res://title_art.gd")
-const GRAIN := 0.485  # how strong the brushing is, against the plug-in's: he wants it only just noticeable
+const GRAIN := 0.16  # how strong the brushing is, against the plug-in's: he wants clarity, only a hint of metal
 
 static var _brush: ImageTexture
 static var _streaks := PackedFloat32Array()
@@ -80,9 +80,9 @@ static func metal(control: Control, colours: Array, strength: float) -> void:
 		var shadow := StyleBoxFlat.new()
 		shadow.bg_color = colours[1]
 		shadow.set_corner_radius_all(3)
-		shadow.shadow_color = Color(0, 0, 0, 0.55)
-		shadow.shadow_size = 6
-		shadow.shadow_offset = Vector2(0, 3)
+		shadow.shadow_color = Color(0, 0, 0, 0.32)
+		shadow.shadow_size = 3
+		shadow.shadow_offset = Vector2(0, 2)
 		control.draw_style_box(shadow, Rect2(Vector2.ZERO, size))
 		_shade(control, Rect2(Vector2.ZERO, size), colours[0], colours[1])
 		control.draw_texture_rect_region(brush(), Rect2(Vector2.ZERO, size), Rect2(Vector2.ZERO, size), Color(1, 1, 1, strength * GRAIN))
@@ -228,7 +228,7 @@ static func colour_slider(slider: Slider, colour: Color) -> void:
 static func theme() -> Theme:
 	var theme := Theme.new()
 	theme.default_font = FONT
-	theme.default_font_size = 15
+	theme.default_font_size = 14
 	theme.set_color("font_color", "Label", TEXT)
 
 	var normal := _button(RAISED[0], RAISED[1], true)
@@ -320,8 +320,8 @@ static func _button(top: Color, bottom: Color, raised: bool) -> StyleBoxTexture:
 	box.set_texture_margin_all(3)
 	box.content_margin_left = 9
 	box.content_margin_right = 9
-	box.content_margin_top = 3
-	box.content_margin_bottom = 3
+	box.content_margin_top = 1
+	box.content_margin_bottom = 1
 	return box
 
 
@@ -338,9 +338,9 @@ static func _knob(radius: float) -> ImageTexture:
 			var from_light := offset.angle() + 2.356
 			var fan := cos(2.0 * from_light)
 			var middle := minf(away / (radius * 0.45), 1.0)
-			var v := 0.70 + 0.27 * middle * (fan * fan if fan > 0 else -0.5 * fan * fan) - 0.05 * offset.y / radius
+			var v := 0.74 + 0.09 * middle * (fan * fan if fan > 0 else -0.5 * fan * fan) - 0.05 * offset.y / radius
 			if away > radius - 1.2:
-				v = 0.55 + 0.32 * cos(from_light)
+				v = 0.62 + 0.14 * cos(from_light)
 			v = clampf(v, 0.0, 1.0)
 			image.set_pixel(x, y, Color(v * 0.98, v, minf(v * 1.05, 1.0), cover))
 	var picture := ImageTexture.create_from_image(image)

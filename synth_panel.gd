@@ -9,6 +9,7 @@ extends PanelContainer
 
 const Drone := preload("res://ambient_drone.gd")
 const Look := preload("res://skin.gd")
+const PANEL_HEIGHT := 279.0    # the Drone settings page, the tallest; the panel keeps this height on every page
 ## Which sections of knobs each page shows. A section named on none of them lands on the last page.
 const PAGES := {
 	"Layer I": ["I VCO", "I VCF", "I VCF EG", "I VCA"],
@@ -70,7 +71,7 @@ func _ready() -> void:
 	add_child(box)
 	var header := _row(box)
 	_label(header, "Sound")
-	_sounds = Array(synth.get_preset_names()) + [Drone.DEEP]
+	_sounds = Array(synth.get_preset_names()) + [Drone.DEEP]    # every ready-made name: none may be saved over
 	_presets = _option(header, [], -1, _on_preset)
 	if drone:
 		_drone_button = _button(header, "Play drone", func(): play_drone(not drone.playing))
@@ -88,7 +89,7 @@ func _ready() -> void:
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	header.add_child(logo)
 	_add_dialogs()
-	list_sounds(_sounds[0])
+	list_sounds(Drone.SOUNDS["Pads"][0])
 
 	_add_arpeggio(_row(box))
 
@@ -123,7 +124,9 @@ func _ready() -> void:
 			added.custom_minimum_size = Vector2(1060, 142)
 			plate.add_child(added)
 			layer_pages[page] = added
+		custom_minimum_size.y = PANEL_HEIGHT    # the tallest page: nothing moves when the page changes
 	show_page("Layer I")
+	_load_sound(Drone.SOUNDS["Pads"][0])    # the first of the list is the sound it starts with
 
 
 func show_page(page: String) -> void:
@@ -294,8 +297,10 @@ func own_sounds() -> Array:
 ## Fills the list: the ready-made sounds, then your own.
 func list_sounds(chosen := "") -> void:
 	_presets.clear()
-	for sound in _sounds:
-		_presets.add_item(sound)
+	for kind in Drone.SOUNDS:
+		_presets.add_separator(kind)
+		for sound in Drone.SOUNDS[kind]:
+			_presets.add_item(sound)
 	var own := own_sounds()
 	if not own.is_empty():
 		_presets.add_separator("Your sounds")
